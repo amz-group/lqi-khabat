@@ -440,6 +440,16 @@ function AppContent() {
           />
         )}
       </main>
+
+      {/* Creator Credit Footer (hidden on print so A4 paper stays 1-to-1) */}
+      <footer className="no-print border-t border-neutral-200 bg-white/80 py-3.5 px-4 text-center">
+        <p className="text-xs text-neutral-600">
+          ئەم وێبسایتە دروستکراوە لەلایەن{' '}
+          <span dir="ltr" className="font-bold text-neutral-900">
+            Mohammed Barzan Ali
+          </span>
+        </p>
+      </footer>
     </div>
   );
 }

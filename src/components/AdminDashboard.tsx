@@ -7,6 +7,7 @@ import {
   EyeOff,
   FileText,
   Filter,
+  ImageDown,
   KeyRound,
   Loader2,
   Lock,
@@ -422,6 +423,68 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       window.print();
     } catch (err) {
       console.error(err);
+      setBusyAction('');
+    }
+  };
+
+  const triggerImageFileDownload = (dataUrl: string, filename: string) => {
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const buildAttachmentDownloadName = (
+    sub: SubmissionRecord,
+    att: SubmissionAttachment,
+    idIndex: number
+  ): string => {
+    const baseName = (getFullName(sub) || sub.firstName || sub.id)
+      .trim()
+      .replace(/[\\/:*?"<>|]+/g, '')
+      .replace(/\s+/g, '_');
+    const ext =
+      att.mimeType === 'image/png'
+        ? 'png'
+        : att.mimeType === 'image/webp'
+        ? 'webp'
+        : 'jpg';
+    const label =
+      att.kind === 'personal_photo' ? 'wenay-kasi' : `wenay-nasnama-${idIndex}`;
+    return `${baseName}-${label}.${ext}`;
+  };
+
+  const handleDownloadSingleAttachment = (
+    sub: SubmissionRecord,
+    att: SubmissionAttachment,
+    idIndex: number
+  ) => {
+    const filename = buildAttachmentDownloadName(sub, att, idIndex);
+    triggerImageFileDownload(att.dataUrl, filename);
+  };
+
+  const handleDownloadSubmissionImages = async (sub: SubmissionRecord) => {
+    setBusyAction('ئامادەکردنی وێنەکان بۆ داگرتن...');
+    try {
+      const map = await ensureAttachmentsLoaded([sub]);
+      const atts = map[sub.id] || [];
+      if (atts.length === 0) return;
+
+      let idIdx = 0;
+      for (let i = 0; i < atts.length; i += 1) {
+        const att = atts[i];
+        if (att.kind === 'id_card') idIdx += 1;
+        const filename = buildAttachmentDownloadName(sub, att, idIdx);
+        triggerImageFileDownload(att.dataUrl, filename);
+        if (i < atts.length - 1) {
+          await new Promise((resolve) => setTimeout(resolve, 220));
+        }
+      }
+    } catch (err) {
+      console.error('Image download error:', err);
+    } finally {
       setBusyAction('');
     }
   };
@@ -1209,20 +1272,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-4 gap-1.5 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         <button
                           type="button"
                           onClick={() => void openPreviewModal(sub)}
-                          className="inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-neutral-800 bg-neutral-100 hover:bg-neutral-200 rounded-md cursor-pointer"
+                          className="flex-1 min-w-[72px] inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-neutral-800 bg-neutral-100 hover:bg-neutral-200 rounded-md cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
                           بینین
                         </button>
+                        {(sub.idPhotoCount > 0 || sub.hasPersonalPhoto) && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadSubmissionImages(sub)}
+                            disabled={Boolean(busyAction)}
+                            className="flex-1 min-w-[78px] inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md cursor-pointer"
+                          >
+                            <ImageDown className="w-3.5 h-3.5" />
+                            وێنەکان
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => void handlePrintForms([sub])}
                           disabled={Boolean(busyAction)}
-                          className="inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-neutral-800 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md cursor-pointer"
+                          className="flex-1 min-w-[72px] inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-neutral-800 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md cursor-pointer"
                         >
                           <Printer className="w-3.5 h-3.5" />
                           پرینت
@@ -1236,7 +1310,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             )
                           }
                           disabled={Boolean(busyAction)}
-                          className="inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-md cursor-pointer"
+                          className="flex-1 min-w-[66px] inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-md cursor-pointer"
                         >
                           <Download className="w-3.5 h-3.5" />
                           PDF
@@ -1246,7 +1320,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             type="button"
                             onClick={() => void handleDeleteSubmission(sub.id)}
                             disabled={deletingId === sub.id}
-                            className="inline-flex items-center justify-center py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md cursor-pointer"
+                            className="flex-1 min-w-[72px] inline-flex items-center justify-center py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md cursor-pointer"
                           >
                             {deletingId === sub.id ? '...' : 'دڵنیام'}
                           </button>
@@ -1254,7 +1328,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(sub.id)}
-                            className="inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded-md cursor-pointer"
+                            className="flex-1 min-w-[72px] inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded-md cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             سڕینەوە
@@ -1367,6 +1441,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               >
                                 <Eye className="w-4 h-4" />
                               </button>
+                              {(sub.idPhotoCount > 0 || sub.hasPersonalPhoto) && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDownloadSubmissionImages(sub)}
+                                  disabled={Boolean(busyAction)}
+                                  title="داگرتنی وێنە بارکراوەکان"
+                                  className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded transition-colors cursor-pointer"
+                                >
+                                  <ImageDown className="w-4 h-4" />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => void handlePrintForms([sub])}
@@ -1531,14 +1616,85 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               )}
             </div>
 
-            {/* Scrollable Exact Paper Sheet Preview */}
-            <div className="overflow-y-auto p-4 sm:p-6">
+            {/* Scrollable Exact Paper Sheet Preview + Uploaded Images Download Strip */}
+            <div className="overflow-y-auto p-4 sm:p-6 space-y-4">
               {modalLoadingAttachments && (
-                <div className="mb-3 text-center text-xs text-neutral-500 flex items-center justify-center gap-1.5">
+                <div className="text-center text-xs text-neutral-500 flex items-center justify-center gap-1.5">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   بارکردنی وێنە هاوپێچکراوەکان...
                 </div>
               )}
+
+              {!modalLoadingAttachments &&
+                (attachmentsBySubId[activeSubmission.id] || []).length > 0 && (() => {
+                  const allAtts = attachmentsBySubId[activeSubmission.id] || [];
+                  let idCounter = 0;
+                  return (
+                    <div className="bg-white border border-neutral-200 rounded-lg p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-bold text-neutral-900">
+                          <ImageDown className="w-4 h-4 text-[#A97250]" />
+                          <span>وێنە بارکراوەکانی ئەم فۆرمە ({allAtts.length})</span>
+                        </div>
+                        {allAtts.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadSubmissionImages(activeSubmission)}
+                            disabled={Boolean(busyAction)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                          >
+                            <ImageDown className="w-3.5 h-3.5" />
+                            داگرتنی هەموو وێنەکان
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        {allAtts.map((att, idx) => {
+                          if (att.kind === 'id_card') idCounter += 1;
+                          const currentIdIndex = idCounter;
+                          const label =
+                            att.kind === 'personal_photo'
+                              ? 'وێنەی کەسی'
+                              : `وێنەی ناسنامە ${currentIdIndex}`;
+                          return (
+                            <div
+                              key={att.id ?? `${att.fileName}-${idx}`}
+                              className="border border-neutral-200 rounded-md p-2 bg-neutral-50 flex flex-col gap-2"
+                            >
+                              <div className="bg-white border border-neutral-200 rounded overflow-hidden h-24 flex items-center justify-center p-1">
+                                <img
+                                  src={att.dataUrl}
+                                  alt={label}
+                                  referrerPolicy="no-referrer"
+                                  className="max-h-full max-w-full object-contain"
+                                />
+                              </div>
+                              <div className="text-[11px] font-semibold text-neutral-700 text-center truncate">
+                                {label}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleDownloadSingleAttachment(
+                                    activeSubmission,
+                                    att,
+                                    currentIdIndex
+                                  )
+                                }
+                                className="w-full inline-flex items-center justify-center gap-1 px-2 py-1.5 text-[11px] font-semibold text-neutral-900 bg-white border border-neutral-300 hover:bg-neutral-100 rounded transition-colors cursor-pointer"
+                              >
+                                <Download className="w-3 h-3" />
+                                داگرتن
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
               <PaperFormSheet
                 data={{ ...activeSubmission, secretariatOffice: editSecretariat }}
                 mode="view"

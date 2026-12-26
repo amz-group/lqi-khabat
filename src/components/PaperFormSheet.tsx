@@ -161,13 +161,13 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
           <div>بەشی ڕێکخستن</div>
         </div>
 
-        {/* Center Column: Exact Paper Emblem */}
+        {/* Center Column: Official Organization Emblem */}
         <div className="flex justify-center items-center py-0.5 order-1 md:order-2">
           <img
-            src="/assets/emblem.png"
+            src="/assets/aistudio/OIP_5003a799.webp"
             alt="لۆگۆی یەکێتی قوتابیان و لاوانی دیموکراتی کوردستان"
             referrerPolicy="no-referrer"
-            className="paper-header-emblem h-[68px] md:h-[68px] w-auto object-contain select-none"
+            className="paper-header-emblem h-[76px] md:h-[74px] w-auto object-contain select-none"
           />
         </div>
 
