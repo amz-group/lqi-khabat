@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   FileText,
   Filter,
   ImageDown,
@@ -17,6 +18,7 @@ import {
   Printer,
   RefreshCw,
   Search,
+  Send,
   Square,
   Trash2,
   X,
@@ -38,6 +40,7 @@ import {
 } from '../lib/submissionsApi';
 import { exportSheetElementsToPdf } from '../lib/pdfExport';
 import { waitForImagesReady } from '../lib/imageUtils';
+import { exportSubmissionsToExcelCsv } from '../lib/ksyTransfer';
 import {
   getFullName,
   STATUS_LABELS,
@@ -46,6 +49,7 @@ import {
   type SubmissionStatus,
 } from '../types/form';
 import { PaperFormSheet } from './PaperFormSheet';
+import { KsyTransferModal } from './KsyTransferModal';
 
 interface AdminDashboardProps {
   user: User | null;
@@ -136,6 +140,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [saveNotice, setSaveNotice] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [transferSubmission, setTransferSubmission] = useState<SubmissionRecord | null>(null);
+  const [transferLoadingAttachments, setTransferLoadingAttachments] = useState(false);
 
   // Print & PDF batch staging state
   const [batchRenderList, setBatchRenderList] = useState<SubmissionRecord[]>([]);
@@ -355,6 +361,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         console.error(err);
       } finally {
         setModalLoadingAttachments(false);
+      }
+    }
+  };
+
+  const openKsyTransferModal = async (sub: SubmissionRecord) => {
+    setTransferSubmission(sub);
+    if ((sub.idPhotoCount > 0 || sub.hasPersonalPhoto) && !attachmentsBySubId[sub.id]) {
+      setTransferLoadingAttachments(true);
+      try {
+        const atts = await fetchSubmissionAttachments(sub.id);
+        setAttachmentsBySubId((prev) => ({ ...prev, [sub.id]: atts }));
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setTransferLoadingAttachments(false);
       }
     }
   };
@@ -892,6 +913,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <button
               type="button"
+              onClick={() => {
+                const today = new Date().toISOString().slice(0, 10);
+                exportSubmissionsToExcelCsv(
+                  targetBatchList,
+                  `formi-andamgiri-${targetBatchList.length}-${today}.csv`
+                );
+              }}
+              disabled={targetBatchList.length === 0 || Boolean(busyAction)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              داگرتنی Excel ({targetBatchList.length})
+            </button>
+
+            <button
+              type="button"
               onClick={() => void handlePrintForms(targetBatchList)}
               disabled={targetBatchList.length === 0 || Boolean(busyAction)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-neutral-900 bg-white border border-neutral-300 hover:bg-neutral-50 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -1294,6 +1331,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         )}
                         <button
                           type="button"
+                          onClick={() => void openKsyTransferModal(sub)}
+                          disabled={Boolean(busyAction)}
+                          className="flex-1 min-w-[90px] inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-md cursor-pointer"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          ksy.krd
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => void handlePrintForms([sub])}
                           disabled={Boolean(busyAction)}
                           className="flex-1 min-w-[72px] inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-neutral-800 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md cursor-pointer"
@@ -1454,6 +1500,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               )}
                               <button
                                 type="button"
+                                onClick={() => void openKsyTransferModal(sub)}
+                                disabled={Boolean(busyAction)}
+                                title="گواستنەوە بۆ ksy.krd/application"
+                                className="p-1.5 text-neutral-900 hover:bg-neutral-100 rounded transition-colors cursor-pointer"
+                              >
+                                <Send className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => void handlePrintForms([sub])}
                                 disabled={Boolean(busyAction)}
                                 title="پرینتکردنی فۆرم"
@@ -1535,7 +1590,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void openKsyTransferModal(activeSubmission)}
+                  disabled={Boolean(busyAction)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-md cursor-pointer whitespace-nowrap"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  گواستنەوە بۆ ksy.krd
+                </button>
                 <button
                   type="button"
                   onClick={() => void handlePrintForms([activeSubmission])}
@@ -1805,6 +1869,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
       )}
+
+      {/* One-Click Auto-Fill Transfer Modal to ksy.krd/application */}
+      <KsyTransferModal
+        submission={transferSubmission}
+        attachments={
+          transferSubmission ? attachmentsBySubId[transferSubmission.id] || [] : []
+        }
+        loadingAttachments={transferLoadingAttachments}
+        onClose={() => setTransferSubmission(null)}
+        onDownloadImages={(sub) => void handleDownloadSubmissionImages(sub)}
+      />
 
       {/* Off-screen exact A4 staging container for multi-page PDF generation */}
       <div
