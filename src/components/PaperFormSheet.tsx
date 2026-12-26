@@ -31,8 +31,8 @@ export interface PaperFormSheetProps {
 
 function SectionRibbon({ title }: { title: string }) {
   return (
-    <div className="flex justify-start mt-3 mb-2">
-      <div className="paper-section-ribbon text-white font-bold text-[12.5px] leading-tight px-5 py-[4px] min-w-[162px] text-center select-none">
+    <div className="paper-section-ribbon-wrap flex justify-start mt-4 sm:mt-3 mb-2.5 sm:mb-2">
+      <div className="paper-section-ribbon text-white font-bold text-[13px] sm:text-[12.5px] leading-tight px-5 py-[5px] sm:py-[4px] min-w-[162px] text-center select-none">
         {title}
       </div>
     </div>
@@ -92,7 +92,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
           setUploadError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
           continue;
         }
-        const compressed = await compressImageFile(file, 'id_card', 760);
+        const compressed = await compressImageFile(file, 'id_card', 1100);
         processed.push(compressed);
       }
       if (processed.length > 0) {
@@ -119,7 +119,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
 
     setCompressingKind('personal_photo');
     try {
-      const compressed = await compressImageFile(file, 'personal_photo', 560);
+      const compressed = await compressImageFile(file, 'personal_photo', 760);
       onSetPersonalPhoto(compressed);
     } catch {
       setUploadError('کێشەیەک لە بارکردنی وێنەی کەسیدا ڕوویدا.');
@@ -129,33 +129,18 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
     }
   };
 
-  const inputBaseClass =
-    'w-full bg-transparent text-[#111827] text-[12px] font-medium px-2 py-[4px] min-h-[28px] focus:outline-none placeholder:text-[#8E95A0] placeholder:font-normal';
+  // Comfortable 44px touch targets & 15px readable text on mobile; compact paper geometry on md+ & print/PDF
+  const inputBaseClass = isEdit
+    ? 'paper-input-text w-full bg-transparent text-[#111827] text-[15px] sm:text-[13px] md:text-[12px] font-medium px-3 sm:px-2 py-2.5 sm:py-1.5 md:py-[4px] min-h-[44px] sm:min-h-[34px] md:min-h-[28px] focus:outline-none placeholder:text-[#8E95A0] placeholder:font-normal'
+    : 'paper-input-text w-full bg-transparent text-[#111827] text-[13px] md:text-[12px] font-medium px-2 py-1.5 md:py-[4px] min-h-[30px] md:min-h-[26px] flex items-center';
 
   const boxClass = (field?: keyof MembershipFormData) =>
     `paper-input-box flex items-center flex-1 min-w-0 ${
-      field && errors[field] ? 'ring-1 ring-red-600 border-red-600' : ''
+      field && errors[field] ? 'ring-2 ring-red-600 border-red-600 bg-red-50/40' : ''
     }`;
 
   const labelClass =
-    'text-[12px] font-bold text-[#1A1D21] whitespace-nowrap shrink-0 select-none';
-
-  // Grid helpers: when forcePaperLayout is true (PDF / print), lock to exact A4 desktop columns
-  const grid4Class = forcePaperLayout
-    ? 'grid grid-cols-4 gap-x-2.5 gap-y-2'
-    : 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-x-2.5 gap-y-2';
-  const grid2Class = forcePaperLayout
-    ? 'grid grid-cols-2 gap-x-3 gap-y-2'
-    : 'grid grid-cols-1 md:grid-cols-2 gap-x-3 gap-y-2';
-  const grid3PersonalClass = forcePaperLayout
-    ? 'grid grid-cols-[1.35fr_0.85fr_1.1fr] gap-x-2.5 gap-y-2'
-    : 'grid grid-cols-1 md:grid-cols-[1.35fr_0.85fr_1.1fr] gap-x-2.5 gap-y-2';
-  const grid3EduClass = forcePaperLayout
-    ? 'grid grid-cols-[1.1fr_0.65fr_1.25fr] gap-x-2.5 gap-y-2'
-    : 'grid grid-cols-1 md:grid-cols-[1.1fr_0.65fr_1.25fr] gap-x-2.5 gap-y-2';
-  const gridGeoBottomClass = forcePaperLayout
-    ? 'grid grid-cols-[0.95fr_1.55fr] gap-x-3 gap-y-2 items-center'
-    : 'grid grid-cols-1 md:grid-cols-[0.95fr_1.55fr] gap-x-3 gap-y-2 items-center';
+    'paper-field-label text-[13px] sm:text-[12px] font-bold text-[#1A1D21] whitespace-nowrap shrink-0 select-none';
 
   return (
     <div
@@ -163,37 +148,31 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
       dir="rtl"
       className={
         forcePaperLayout
-          ? 'print-a4-sheet bg-white text-[#1A1D21] w-[794px] min-h-[1123px] px-[34px] py-[26px] mx-auto box-border'
-          : 'print-a4-sheet bg-white text-[#1A1D21] w-full max-w-[820px] mx-auto px-4 sm:px-8 py-6 border border-[#D9DCE1] shadow-[0_2px_16px_rgba(15,23,42,0.06)] box-border'
+          ? 'print-a4-sheet paper-force-layout bg-white text-[#1A1D21] mx-auto box-border'
+          : 'print-a4-sheet bg-white text-[#1A1D21] w-full max-w-[820px] mx-auto px-3.5 sm:px-7 py-5 sm:py-6 border border-[#D9DCE1] shadow-[0_2px_16px_rgba(15,23,42,0.06)] rounded-md sm:rounded-none box-border'
       }
     >
-      {/* Top Official Header (3-Column Exact Reproduction) */}
-      <div
-        className={
-          forcePaperLayout
-            ? 'grid grid-cols-[1.15fr_0.7fr_1.15fr] items-center gap-2 mb-2.5'
-            : 'grid grid-cols-1 sm:grid-cols-[1.15fr_0.7fr_1.15fr] items-center gap-3 mb-2.5'
-        }
-      >
+      {/* Top Official Header (3-Column Exact Reproduction; clean stacked card on mobile) */}
+      <div className="paper-header-grid mb-3 md:mb-2">
         {/* Right Column: Official Organization Title */}
-        <div className="text-right font-bold text-[12.5px] leading-[1.75] text-[#1A1D21]">
+        <div className="paper-header-title text-center md:text-right font-bold text-[13.5px] md:text-[12px] leading-[1.7] text-[#1A1D21] order-2 md:order-1">
           <div>یەکێتی قوتابیان و لاوانی دیموکراتی کوردستان</div>
           <div>مەکتەبی سکرتاریەت</div>
           <div>بەشی ڕێکخستن</div>
         </div>
 
         {/* Center Column: Exact Paper Emblem */}
-        <div className="flex justify-center items-center py-0.5">
+        <div className="flex justify-center items-center py-0.5 order-1 md:order-2">
           <img
             src="/assets/emblem.png"
             alt="لۆگۆی یەکێتی قوتابیان و لاوانی دیموکراتی کوردستان"
             referrerPolicy="no-referrer"
-            className="h-[74px] w-auto object-contain select-none"
+            className="paper-header-emblem h-[68px] md:h-[68px] w-auto object-contain select-none"
           />
         </div>
 
         {/* Left Column: Header Branch / Area (Fixed) & Committee */}
-        <div className="text-right text-[11.5px] font-bold text-[#1A1D21] space-y-1">
+        <div className="paper-header-meta text-right text-[12.5px] md:text-[11.5px] font-bold text-[#1A1D21] space-y-1.5 md:space-y-1 bg-neutral-50 md:bg-transparent border border-neutral-200 md:border-none rounded-md md:rounded-none p-2.5 md:p-0 order-3">
           <div className="flex items-center gap-1.5">
             <span className="whitespace-nowrap shrink-0">لق:</span>
             <span className="flex-1 min-w-0 font-bold text-[#1A1D21] px-1">
@@ -215,7 +194,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                 maxLength={FIELD_MAX_LENGTHS.headerCommittee}
                 onChange={(e) => handleField('headerCommittee', e.target.value)}
                 placeholder=".........."
-                className="flex-1 min-w-0 bg-transparent border-b border-dashed border-neutral-400 text-[11.5px] font-medium px-1 py-0.5 focus:outline-none focus:border-[#A97250]"
+                className="flex-1 min-w-0 bg-transparent border-b border-dashed border-neutral-400 text-[13px] md:text-[11.5px] font-medium px-1 py-1 md:py-0.5 focus:outline-none focus:border-[#A97250]"
               />
             ) : (
               <span className="flex-1 min-w-0 border-b border-dotted border-neutral-300 font-medium px-1 min-h-[20px]">
@@ -227,17 +206,17 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
       </div>
 
       {/* Main Full-Width Copper Title Banner */}
-      <div className="paper-copper-banner rounded-[5px] py-[6px] text-center text-white font-bold text-[15px] tracking-normal mb-2 select-none">
+      <div className="paper-copper-banner rounded-[5px] py-[7px] md:py-[5px] text-center text-white font-bold text-[15.5px] md:text-[14.5px] tracking-normal mb-1.5 select-none">
         فۆرمی ئەندامگیری
       </div>
 
       {/* ==================== SECTION 1: زانیاری کەسی ==================== */}
       <SectionRibbon title="زانیاری کەسی" />
 
-      <div className="space-y-2">
+      <div className="paper-stack-rows flex flex-col gap-2.5 md:gap-1.5">
         {/* Row 1: 4 Name Fields */}
-        <div className={grid4Class}>
-          <div className="flex items-center gap-1.5">
+        <div className="paper-grid-4">
+          <div className="paper-field-row">
             <label className={labelClass}>ناوی خۆت:</label>
             <div className={boxClass('firstName')}>
               {isEdit ? (
@@ -255,7 +234,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="paper-field-row">
             <label className={labelClass}>ناوی باوک:</label>
             <div className={boxClass('fatherName')}>
               {isEdit ? (
@@ -273,7 +252,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="paper-field-row">
             <label className={labelClass}>ناوی باپیر:</label>
             <div className={boxClass('grandfatherName')}>
               {isEdit ? (
@@ -290,7 +269,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="paper-field-row">
             <label className={labelClass}>ناوی باوکی باپیر:</label>
             <div className={boxClass('greatGrandfatherName')}>
               {isEdit ? (
@@ -309,8 +288,8 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
         </div>
 
         {/* Row 2: National ID & Birth Date */}
-        <div className={grid2Class}>
-          <div className="flex items-center gap-1.5">
+        <div className="paper-grid-2">
+          <div className="paper-field-row">
             <label className={labelClass}>ژمارەی کارتی نیشتمانی:</label>
             <div className={boxClass('nationalIdNumber')}>
               {isEdit ? (
@@ -322,17 +301,17 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   maxLength={FIELD_MAX_LENGTHS.nationalIdNumber}
                   onChange={(e) => handleField('nationalIdNumber', e.target.value)}
                   placeholder="البطاقة الوطنية / کارتی نیشتمانی (١٢ ژمارە)"
-                  className={`${inputBaseClass} text-center tabular-nums placeholder:text-[10px]`}
+                  className={`${inputBaseClass} text-center tabular-nums placeholder:text-[11px] md:placeholder:text-[10px]`}
                 />
               ) : (
-                <div className={`${inputBaseClass} text-center tabular-nums`} dir="ltr">
+                <div className={`${inputBaseClass} justify-center text-center tabular-nums`} dir="ltr">
                   {data.nationalIdNumber}
                 </div>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="paper-field-row">
             <label className={labelClass}>ڕێکەوتی لەدایکبوون:</label>
             <div className={boxClass('birthDate')}>
               {isEdit ? (
@@ -343,10 +322,10 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   maxLength={FIELD_MAX_LENGTHS.birthDate}
                   onChange={(e) => handleField('birthDate', e.target.value)}
                   placeholder="Day/Month/Year"
-                  className={`${inputBaseClass} text-center tabular-nums placeholder:text-[11px]`}
+                  className={`${inputBaseClass} text-center tabular-nums placeholder:text-[12px] md:placeholder:text-[11px]`}
                 />
               ) : (
-                <div className={`${inputBaseClass} text-center tabular-nums`} dir="ltr">
+                <div className={`${inputBaseClass} justify-center text-center tabular-nums`} dir="ltr">
                   {data.birthDate}
                 </div>
               )}
@@ -355,13 +334,14 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
         </div>
 
         {/* Row 3: Mobile, Gender, Marital Status */}
-        <div className={grid3PersonalClass}>
-          <div className="flex items-center gap-1.5">
+        <div className="paper-grid-3-personal">
+          <div className="paper-field-row">
             <label className={labelClass}>ژ.مۆبایل:</label>
             <div className={boxClass('mobileNumber')}>
               {isEdit ? (
                 <input
                   type="tel"
+                  inputMode="tel"
                   dir="ltr"
                   value={data.mobileNumber}
                   maxLength={FIELD_MAX_LENGTHS.mobileNumber}
@@ -371,14 +351,14 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   required
                 />
               ) : (
-                <div className={`${inputBaseClass} text-center tabular-nums`} dir="ltr">
+                <div className={`${inputBaseClass} justify-center text-center tabular-nums`} dir="ltr">
                   {data.mobileNumber}
                 </div>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="paper-field-row">
             <label className={labelClass}>ڕەگەز:</label>
             <div className={boxClass('gender')}>
               {isEdit ? (
@@ -396,14 +376,14 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   <option value="مێ">مێ</option>
                 </select>
               ) : (
-                <div className={`${inputBaseClass} text-center`}>
+                <div className={`${inputBaseClass} justify-center text-center`}>
                   {data.gender || <span className="text-[#9CA3AF]">نێر / مێ</span>}
                 </div>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="paper-field-row">
             <label className={labelClass}>دۆخی هاوسەرگیری:</label>
             <div className={boxClass('maritalStatus')}>
               {isEdit ? (
@@ -424,7 +404,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   <option value="خێزاندار">خێزاندار</option>
                 </select>
               ) : (
-                <div className={`${inputBaseClass} text-center`}>
+                <div className={`${inputBaseClass} justify-center text-center`}>
                   {data.maritalStatus || <span className="text-[#9CA3AF]">سەڵت / خێزاندار</span>}
                 </div>
               )}
@@ -432,9 +412,9 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
           </div>
         </div>
 
-        {/* Row 4: Family Members Count (Right-aligned single box exactly matching paper) */}
-        <div className={forcePaperLayout ? 'grid grid-cols-[1.35fr_1.95fr] gap-2.5' : 'grid grid-cols-1 md:grid-cols-[1.35fr_1.95fr] gap-2.5'}>
-          <div className="flex items-center gap-1.5">
+        {/* Row 4: Family Members Count */}
+        <div className="paper-grid-family">
+          <div className="paper-field-row">
             <label className={labelClass}>ژ.ئەندامانی خێزان:</label>
             <div className={boxClass('familyMembersCount')}>
               {isEdit ? (
@@ -447,23 +427,23 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   className={`${inputBaseClass} text-center tabular-nums`}
                 />
               ) : (
-                <div className={`${inputBaseClass} text-center tabular-nums`}>
+                <div className={`${inputBaseClass} justify-center text-center tabular-nums`}>
                   {data.familyMembersCount}
                 </div>
               )}
             </div>
           </div>
-          <div />
+          <div className="hidden md:block" />
         </div>
       </div>
 
       {/* ==================== SECTION 2: ئاستی خوێندن ==================== */}
       <SectionRibbon title="ئاستی خوێندن" />
 
-      <div className="space-y-2">
+      <div className="paper-stack-rows flex flex-col gap-2.5 md:gap-1.5">
         {/* Row 1: University/Institute + College */}
-        <div className={forcePaperLayout ? 'grid grid-cols-[1.35fr_1fr] gap-3' : 'grid grid-cols-1 md:grid-cols-[1.35fr_1fr] gap-3'}>
-          <div className="flex items-center gap-1.5">
+        <div className="paper-grid-edu-top">
+          <div className="paper-field-row">
             <label className={labelClass}>زانکۆ/پەیمانگە:</label>
             <div className={boxClass('universityInstitute')}>
               {isEdit ? (
@@ -480,7 +460,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="paper-field-row">
             <label className={labelClass}>کۆلێژ:</label>
             <div className={boxClass('college')}>
               {isEdit ? (
@@ -499,8 +479,8 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
         </div>
 
         {/* Row 2: Department + Stage + School */}
-        <div className={grid3EduClass}>
-          <div className="flex items-center gap-1.5">
+        <div className="paper-grid-3-edu">
+          <div className="paper-field-row">
             <label className={labelClass}>بەش:</label>
             <div className={boxClass('department')}>
               {isEdit ? (
@@ -517,7 +497,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="paper-field-row">
             <label className={labelClass}>قۆناغ:</label>
             <div className={boxClass('stage')}>
               {isEdit ? (
@@ -529,12 +509,12 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   className={`${inputBaseClass} text-center`}
                 />
               ) : (
-                <div className={`${inputBaseClass} text-center`}>{data.stage}</div>
+                <div className={`${inputBaseClass} justify-center text-center`}>{data.stage}</div>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="paper-field-row">
             <label className={labelClass}>قوتابخانە:</label>
             <div className={boxClass('school')}>
               {isEdit ? (
@@ -556,8 +536,8 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
       {/* ==================== SECTION 3: زانیاری نیشتەجێبوون ==================== */}
       <SectionRibbon title="زانیاری نیشتەجێبوون" />
 
-      <div className={grid4Class}>
-        <div className="flex items-center gap-1.5">
+      <div className="paper-grid-4">
+        <div className="paper-field-row">
           <label className={labelClass}>شار:</label>
           <div className={boxClass('city')}>
             {isEdit ? (
@@ -574,7 +554,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="paper-field-row">
           <label className={labelClass}>قەزا:</label>
           <div className={boxClass('district')}>
             {isEdit ? (
@@ -591,7 +571,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="paper-field-row">
           <label className={labelClass}>ناحیە:</label>
           <div className={boxClass('subdistrict')}>
             {isEdit ? (
@@ -608,7 +588,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="paper-field-row">
           <label className={labelClass}>گەڕەک/گوند:</label>
           <div className={boxClass('neighborhoodVillage')}>
             {isEdit ? (
@@ -629,10 +609,10 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
       {/* ==================== SECTION 4: سنووری جوگرافی ==================== */}
       <SectionRibbon title="سنووری جوگرافی" />
 
-      <div className="space-y-2">
-        {/* Row 1: Secretariat Office (locked on public form per paper text) + Branch */}
-        <div className={grid2Class}>
-          <div className="flex items-center gap-1.5">
+      <div className="paper-stack-rows flex flex-col gap-2.5 md:gap-1.5">
+        {/* Row 1: Secretariat Office + Branch */}
+        <div className="paper-grid-2">
+          <div className="paper-field-row">
             <label className={labelClass}>مەکتەبی سکرتاریەت:</label>
             <div className={boxClass('secretariatOffice')}>
               {isEdit ? (
@@ -645,7 +625,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   className={`${inputBaseClass} text-center cursor-not-allowed placeholder:text-[#6B7280]`}
                 />
               ) : (
-                <div className={`${inputBaseClass} text-center`}>
+                <div className={`${inputBaseClass} justify-center text-center`}>
                   {data.secretariatOffice || (
                     <span className="text-[#8E95A0]">ئەم خانەیە پڕ مەکەوە</span>
                   )}
@@ -654,7 +634,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="paper-field-row">
             <label className={labelClass}>لق:</label>
             <div className={boxClass('branch')}>
               {isEdit ? (
@@ -667,15 +647,15 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   className={`${inputBaseClass} text-center`}
                 />
               ) : (
-                <div className={`${inputBaseClass} text-center`}>{data.branch}</div>
+                <div className={`${inputBaseClass} justify-center text-center`}>{data.branch}</div>
               )}
             </div>
           </div>
         </div>
 
         {/* Row 2: Area + Representative Committee */}
-        <div className={grid2Class}>
-          <div className="flex items-center gap-1.5">
+        <div className="paper-grid-2">
+          <div className="paper-field-row">
             <label className={labelClass}>ناوچە:</label>
             <div className={boxClass('area')}>
               {isEdit ? (
@@ -688,12 +668,12 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   className={`${inputBaseClass} text-center`}
                 />
               ) : (
-                <div className={`${inputBaseClass} text-center`}>{data.area}</div>
+                <div className={`${inputBaseClass} justify-center text-center`}>{data.area}</div>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="paper-field-row">
             <label className={labelClass}>لیژنەی نوێنەرایەتی(گروپی چالاکی):</label>
             <div className={boxClass('representativeCommittee')}>
               {isEdit ? (
@@ -711,11 +691,11 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
           </div>
         </div>
 
-        {/* Row 3 & Row 4: Party Background + Voter Card (Exact 2-column stacked layout from paper) */}
-        <div className={gridGeoBottomClass}>
+        {/* Row 3 & Row 4: Party Background + Voter Card */}
+        <div className="paper-grid-geo-bottom">
           {/* Right stacked pair: Has party background + Has voter card */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-1.5">
+          <div className="paper-stack-rows flex flex-col gap-2.5 md:gap-1.5">
+            <div className="paper-field-row">
               <label className={labelClass}>پاشخانەی حیزبی هەیە:</label>
               <div className={boxClass('hasPartyBackground')}>
                 {isEdit ? (
@@ -736,14 +716,14 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                     <option value="نەخێر">نەخێر</option>
                   </select>
                 ) : (
-                  <div className={`${inputBaseClass} text-center`}>
+                  <div className={`${inputBaseClass} justify-center text-center`}>
                     {data.hasPartyBackground || <span className="text-[#9CA3AF]">بەڵێ / نەخێر</span>}
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="paper-field-row">
               <label className={labelClass}>کارتی دەنگدانت هەیە:</label>
               <div className={boxClass('hasVoterCard')}>
                 {isEdit ? (
@@ -764,7 +744,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                     <option value="نەخێر">نەخێر</option>
                   </select>
                 ) : (
-                  <div className={`${inputBaseClass} text-center`}>
+                  <div className={`${inputBaseClass} justify-center text-center`}>
                     {data.hasVoterCard || <span className="text-[#9CA3AF]">بەڵێ / نەخێر</span>}
                   </div>
                 )}
@@ -772,10 +752,10 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             </div>
           </div>
 
-          {/* Left stacked pair: Party details & Party ID code matching exact paper alignment */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-1.5">
-              <label className="text-[11px] font-bold text-[#1A1D21] leading-tight shrink-0">
+          {/* Left stacked pair: Party details & Party ID code */}
+          <div className="paper-stack-rows flex flex-col gap-2.5 md:gap-1.5">
+            <div className="paper-field-row">
+              <label className="paper-field-label text-[12px] md:text-[11px] font-bold text-[#1A1D21] leading-tight shrink-0">
                 ئەگەر (بەڵێ)، پاشخانەی حیزبی بنووسە(کام لایەن):
               </label>
               <div className={boxClass('partyBackgroundDetails')}>
@@ -793,8 +773,8 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <label className="text-[11px] font-bold text-[#1A1D21] leading-tight shrink-0">
+            <div className="paper-field-row">
+              <label className="paper-field-label text-[12px] md:text-[11px] font-bold text-[#1A1D21] leading-tight shrink-0">
                 کۆدی ناسنامەی حیزب بنووسە:
               </label>
               <div className={boxClass('partyIdCode')}>
@@ -818,14 +798,14 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
       {/* ==================== SECTION 5: بارکردنی وێنە ==================== */}
       <SectionRibbon title="بارکردنی وێنە" />
 
-      <div className="space-y-2">
+      <div className="paper-stack-rows flex flex-col gap-2.5 md:gap-2 flex-1">
         {/* ID Photo Upload Box */}
-        <div className="flex items-stretch gap-2">
-          <label className={`${labelClass} pt-1.5 min-w-[82px]`}>وێنەی ناسنامە:</label>
+        <div className="paper-photo-row">
+          <label className={`${labelClass} sm:pt-1.5 sm:min-w-[82px]`}>وێنەی ناسنامە:</label>
           <div
             data-error-field={photoErrors.idPhotos ? 'true' : undefined}
-            className={`paper-input-box flex-1 min-w-0 px-2.5 py-1.5 min-h-[40px] flex flex-col justify-center ${
-              photoErrors.idPhotos ? 'ring-1 ring-red-600 border-red-600' : ''
+            className={`paper-input-box flex-1 min-w-0 px-2.5 py-2 sm:py-1.5 min-h-[42px] flex flex-col justify-center ${
+              photoErrors.idPhotos ? 'ring-2 ring-red-600 border-red-600' : ''
             }`}
           >
             {isEdit && (
@@ -839,28 +819,32 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
               />
             )}
 
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[11px] text-[#4B5563] leading-relaxed">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span
+                className={`text-[#4B5563] leading-snug ${
+                  !isEdit && idPhotos.length > 0 ? 'text-[10px]' : 'text-[11.5px] sm:text-[10.5px]'
+                }`}
+              >
                 تکایە وێنەی پشت و پێشی سەرجەم ناسنامەکانت لە یەک لاپەڕەدا باربکە (ئەپلۆد بکە)(یەک یان زیاتر)
               </span>
               {isEdit && (
-                <div className="no-print flex items-center gap-1.5 shrink-0">
+                <div className="no-print grid grid-cols-2 sm:flex items-center gap-2 sm:gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setCameraModalKind('id_card')}
                     disabled={compressingKind === 'id_card' || idPhotos.length >= 4}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold bg-[#A97250] text-white border border-[#7D5034] hover:bg-[#915E3F] disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-[#A97250] text-white border border-[#7D5034] hover:bg-[#915E3F] disabled:opacity-50 rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <Camera className="w-3.5 h-3.5" />
+                    <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     گرتن بە کامێرا
                   </button>
                   <button
                     type="button"
                     onClick={() => idInputRef.current?.click()}
                     disabled={compressingKind === 'id_card' || idPhotos.length >= 4}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold bg-white border border-[#2B2F36] text-[#1A1D21] hover:bg-neutral-50 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-white border border-[#2B2F36] text-[#1A1D21] hover:bg-neutral-50 disabled:opacity-50 rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <Upload className="w-3.5 h-3.5" />
+                    <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     {compressingKind === 'id_card'
                       ? 'چاوەڕوانبە...'
                       : `هەڵبژاردنی وێنە (${idPhotos.length}/4)`}
@@ -870,32 +854,35 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             </div>
 
             {photoErrors.idPhotos && isEdit && (
-              <p className="no-print mt-1 text-[11px] font-semibold text-red-700">
+              <p className="no-print mt-1.5 text-[12px] sm:text-[11px] font-semibold text-red-700">
                 {photoErrors.idPhotos}
               </p>
             )}
 
             {idPhotos.length > 0 && (
-              <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div
+                className="paper-id-grid mt-2"
+                data-count={Math.min(idPhotos.length, 4)}
+              >
                 {idPhotos.map((photo, idx) => (
                   <div
                     key={photo.id ?? `${photo.fileName}-${idx}`}
-                    className="relative bg-white border border-neutral-400 p-0.5"
+                    className="relative bg-white border border-neutral-400 p-1 flex items-center justify-center overflow-hidden"
                   >
                     <img
                       src={photo.dataUrl}
                       alt={`وێنەی ناسنامە ${idx + 1}`}
                       referrerPolicy="no-referrer"
-                      className="w-full h-[78px] object-cover"
+                      className="paper-id-photo-img w-full h-[135px] sm:h-[145px] object-contain bg-white"
                     />
                     {isEdit && onRemoveIdPhoto && (
                       <button
                         type="button"
                         onClick={() => onRemoveIdPhoto(idx)}
                         aria-label="سڕینەوەی وێنە"
-                        className="no-print absolute top-1 left-1 w-5 h-5 bg-neutral-900/80 text-white flex items-center justify-center hover:bg-red-700 cursor-pointer"
+                        className="no-print absolute top-1.5 left-1.5 w-7 h-7 sm:w-5 sm:h-5 bg-neutral-900/85 text-white rounded-sm flex items-center justify-center hover:bg-red-700 cursor-pointer"
                       >
-                        <X className="w-3 h-3" />
+                        <X className="w-4 h-4 sm:w-3 sm:h-3" />
                       </button>
                     )}
                   </div>
@@ -906,12 +893,12 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
         </div>
 
         {/* Personal Photo Upload Box */}
-        <div className="flex items-stretch gap-2">
-          <label className={`${labelClass} pt-1.5 min-w-[82px]`}>وێنەی کەسی:</label>
+        <div className="paper-photo-row">
+          <label className={`${labelClass} sm:pt-1.5 sm:min-w-[82px]`}>وێنەی کەسی:</label>
           <div
             data-error-field={photoErrors.personalPhoto ? 'true' : undefined}
-            className={`paper-input-box flex-1 min-w-0 px-2.5 py-1.5 min-h-[40px] flex flex-col justify-center ${
-              photoErrors.personalPhoto ? 'ring-1 ring-red-600 border-red-600' : ''
+            className={`paper-input-box flex-1 min-w-0 px-2.5 py-2 sm:py-1.5 min-h-[42px] flex flex-col justify-center ${
+              photoErrors.personalPhoto ? 'ring-2 ring-red-600 border-red-600' : ''
             }`}
           >
             {isEdit && (
@@ -924,28 +911,32 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
               />
             )}
 
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[11px] text-[#4B5563] leading-relaxed">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span
+                className={`text-[#4B5563] leading-snug ${
+                  !isEdit && personalPhoto ? 'text-[10px]' : 'text-[11.5px] sm:text-[10.5px]'
+                }`}
+              >
                 تکایە وێنەیەکی کەسی ڕوون بە باکگراوندی سپییەوە باربکە (ئەپلۆد بکە) - دانانی وێنە بۆ خانمان(ڕەگەزی مێ) ئارەزوومەندانەیە.
               </span>
               {isEdit && (
-                <div className="no-print flex items-center gap-1.5 shrink-0">
+                <div className="no-print grid grid-cols-2 sm:flex items-center gap-2 sm:gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setCameraModalKind('personal_photo')}
                     disabled={compressingKind === 'personal_photo'}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold bg-[#A97250] text-white border border-[#7D5034] hover:bg-[#915E3F] disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-[#A97250] text-white border border-[#7D5034] hover:bg-[#915E3F] disabled:opacity-50 rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <Camera className="w-3.5 h-3.5" />
+                    <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     گرتن بە کامێرا
                   </button>
                   <button
                     type="button"
                     onClick={() => personalInputRef.current?.click()}
                     disabled={compressingKind === 'personal_photo'}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold bg-white border border-[#2B2F36] text-[#1A1D21] hover:bg-neutral-50 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-white border border-[#2B2F36] text-[#1A1D21] hover:bg-neutral-50 disabled:opacity-50 rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <Upload className="w-3.5 h-3.5" />
+                    <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     {compressingKind === 'personal_photo'
                       ? 'چاوەڕوانبە...'
                       : personalPhoto
@@ -957,28 +948,28 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             </div>
 
             {photoErrors.personalPhoto && isEdit && (
-              <p className="no-print mt-1 text-[11px] font-semibold text-red-700">
+              <p className="no-print mt-1.5 text-[12px] sm:text-[11px] font-semibold text-red-700">
                 {photoErrors.personalPhoto}
               </p>
             )}
 
             {personalPhoto && (
               <div className="mt-2 flex items-center gap-2">
-                <div className="relative bg-white border border-neutral-400 p-0.5 inline-block">
+                <div className="relative bg-white border border-neutral-400 p-1 inline-flex items-center justify-center">
                   <img
                     src={personalPhoto.dataUrl}
                     alt="وێنەی کەسی"
                     referrerPolicy="no-referrer"
-                    className="w-[74px] h-[90px] object-cover"
+                    className="paper-personal-photo-img w-[108px] h-[132px] object-contain bg-white"
                   />
                   {isEdit && onSetPersonalPhoto && (
                     <button
                       type="button"
                       onClick={() => onSetPersonalPhoto(null)}
                       aria-label="سڕینەوەی وێنەی کەسی"
-                      className="no-print absolute top-1 left-1 w-5 h-5 bg-neutral-900/80 text-white flex items-center justify-center hover:bg-red-700 cursor-pointer"
+                      className="no-print absolute top-1.5 left-1.5 w-7 h-7 sm:w-5 sm:h-5 bg-neutral-900/85 text-white rounded-sm flex items-center justify-center hover:bg-red-700 cursor-pointer"
                     >
-                      <X className="w-3 h-3" />
+                      <X className="w-4 h-4 sm:w-3 sm:h-3" />
                     </button>
                   )}
                 </div>
@@ -988,12 +979,12 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
         </div>
 
         {uploadError && isEdit && (
-          <p className="no-print text-xs font-medium text-red-700 pr-[90px]">{uploadError}</p>
+          <p className="no-print text-xs font-medium text-red-700 sm:pr-[90px]">{uploadError}</p>
         )}
 
         {/* Notes Box */}
-        <div className="flex items-stretch gap-2">
-          <label className={`${labelClass} pt-1.5 min-w-[82px]`}>تێبینی:</label>
+        <div className="paper-photo-row">
+          <label className={`${labelClass} sm:pt-1.5 sm:min-w-[82px]`}>تێبینی:</label>
           <div className="paper-input-box flex-1 min-w-0">
             {isEdit ? (
               <textarea
@@ -1001,10 +992,10 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                 value={data.notes}
                 maxLength={FIELD_MAX_LENGTHS.notes}
                 onChange={(e) => handleField('notes', e.target.value)}
-                className="w-full bg-transparent text-[#111827] text-[12px] font-medium px-2.5 py-1.5 focus:outline-none resize-y min-h-[48px]"
+                className="paper-notes-content w-full bg-transparent text-[#111827] text-[15px] sm:text-[12px] font-medium px-3 sm:px-2.5 py-2 sm:py-1.5 focus:outline-none resize-y min-h-[64px] sm:min-h-[48px]"
               />
             ) : (
-              <div className="w-full text-[#111827] text-[12px] font-medium px-2.5 py-1.5 min-h-[48px] whitespace-pre-wrap">
+              <div className="paper-notes-content w-full text-[#111827] text-[12px] font-medium px-2.5 py-1.5 min-h-[44px] whitespace-pre-wrap">
                 {data.notes}
               </div>
             )}

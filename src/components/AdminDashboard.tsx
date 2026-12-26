@@ -22,7 +22,6 @@ import {
 } from 'lucide-react';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
-  registerAdminWithEmailPassword,
   sendAdminEmailVerification,
   sendAdminPasswordReset,
   setOrUpdateAdminPassword,
@@ -37,6 +36,7 @@ import {
   updateSubmissionAdminFields,
 } from '../lib/submissionsApi';
 import { exportSheetElementsToPdf } from '../lib/pdfExport';
+import { waitForImagesReady } from '../lib/imageUtils';
 import {
   getFullName,
   STATUS_LABELS,
@@ -89,7 +89,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [loadError, setLoadError] = useState('');
   const [authError, setAuthError] = useState('');
   const [authInfoMessage, setAuthInfoMessage] = useState('');
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [signingIn, setSigningIn] = useState(false);
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
@@ -142,6 +141,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [busyAction, setBusyAction] = useState<string>('');
   const [pdfProgress, setPdfProgress] = useState<{ current: number; total: number } | null>(null);
   const pdfStageRef = useRef<HTMLDivElement>(null);
+  const printContainerRef = useRef<HTMLDivElement>(null);
 
   const loadData = useCallback(async () => {
     if (!authReady || !user || !isAdmin) return;
@@ -415,8 +415,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     try {
       await ensureAttachmentsLoaded(items);
       setBatchRenderList(items);
-      // Wait for React to commit the print DOM and images to decode
-      await new Promise((resolve) => setTimeout(resolve, 350));
+      // Wait for React commit and decode every uploaded photo inside the print sheets
+      await new Promise((resolve) => setTimeout(resolve, 180));
+      await waitForImagesReady(printContainerRef.current ?? document);
       setBusyAction('');
       window.print();
     } catch (err) {
@@ -468,18 +469,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return;
     }
 
-    if (authMode === 'register' && passwordInput.length < 6) {
-      setAuthError('وشەی نهێنی دەبێت لانیکەم ٦ پیت یان ژمارە بێت.');
-      return;
-    }
-
     setSigningIn(true);
     try {
-      if (authMode === 'register') {
-        await registerAdminWithEmailPassword(emailInput, passwordInput);
-      } else {
-        await signInAdminWithEmailPassword(emailInput, passwordInput);
-      }
+      await signInAdminWithEmailPassword(emailInput, passwordInput);
       setPasswordInput('');
     } catch (err: unknown) {
       const code =
@@ -492,14 +484,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         code === 'auth/user-not-found'
       ) {
         setAuthError(
-          'ئیمەیڵ یان وشەی نهێنی هەڵەیە. ئەگەر هێشتا پاسۆردت بۆ ئەم ئیمەیڵە دانەناوە یان لەبیرت چووەتەوە، کلیک لە «دانان/گۆڕینی پاسۆرد» بکە یان بە گووگڵ بچۆ ژوورەوە و پاسۆردێکی نوێ دابنێ.'
+          'ئیمەیڵ یان وشەی نهێنی هەڵەیە. ئەگەر هێشتا پاسۆردت بۆ ئەم ئیمەیڵە دانەناوە یان لەبیرت چووەتەوە، کلیک لە «دانان یان گۆڕینی پاسۆرد» بکە یان بە گووگڵ بچۆ ژوورەوە و پاسۆردی نوێ دابنێ.'
         );
-      } else if (code === 'auth/email-already-in-use') {
-        setAuthError(
-          'ئەم ئیمەیڵە پێشتر تۆمار کراوە. بگەڕێوە بۆ تابی «چوونەژوورەوە» یان کلیک لە «دانان/گۆڕینی پاسۆرد» بکە.'
-        );
-      } else if (code === 'auth/weak-password') {
-        setAuthError('وشەی نهێنی لاوازە، تکایە لانیکەم ٦ پیت و ژمارە بنووسە.');
       } else if (code === 'auth/invalid-email') {
         setAuthError('شێوازی ئیمەیڵەکە دروست نییە.');
       } else if (code === 'auth/operation-not-allowed') {
@@ -633,40 +619,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </p>
           </div>
 
-          {/* Mode Toggle: Sign In vs Create Password Account */}
-          <div className="grid grid-cols-2 gap-1 p-1 bg-neutral-100 rounded-md text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('login');
-                setAuthError('');
-                setAuthInfoMessage('');
-              }}
-              className={`py-1.5 rounded transition-colors cursor-pointer ${
-                authMode === 'login'
-                  ? 'bg-white text-neutral-900 shadow-xs'
-                  : 'text-neutral-600 hover:text-neutral-900'
-              }`}
-            >
-              چوونەژوورەوە
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('register');
-                setAuthError('');
-                setAuthInfoMessage('');
-              }}
-              className={`py-1.5 rounded transition-colors cursor-pointer ${
-                authMode === 'register'
-                  ? 'bg-white text-neutral-900 shadow-xs'
-                  : 'text-neutral-600 hover:text-neutral-900'
-              }`}
-            >
-              تۆمارکردنی هەژمار
-            </button>
-          </div>
-
           <div className="space-y-3.5">
             <div>
               <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
@@ -681,7 +633,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
                   placeholder="muhammadbarzan889@gmail.com"
-                  className="w-full pr-9 pl-3 py-2.5 text-sm text-left bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+                  className="w-full pr-9 pl-3 py-3 sm:py-2.5 text-[15px] sm:text-sm text-left bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
                   required
                 />
               </div>
@@ -696,18 +648,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <input
                   type={showPassword ? 'text' : 'password'}
                   dir="ltr"
-                  autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                  autoComplete="current-password"
                   value={passwordInput}
                   onChange={(e) => setPasswordInput(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full pr-9 pl-10 py-2.5 text-sm text-left bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+                  className="w-full pr-9 pl-10 py-3 sm:py-2.5 text-[15px] sm:text-sm text-left bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
                   required
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? 'شاردنەوەی پاسۆرد' : 'پیشاندانی پاسۆرد'}
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 text-neutral-500 hover:text-neutral-800 cursor-pointer"
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1.5 text-neutral-500 hover:text-neutral-800 cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -730,14 +682,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <button
             type="submit"
             disabled={signingIn}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-60 rounded-md transition-colors cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 sm:py-2.5 text-sm font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-60 rounded-md transition-colors cursor-pointer"
           >
             {signingIn ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <LogIn className="w-4 h-4" />
             )}
-            {authMode === 'register' ? 'دروستکردنی هەژمار' : 'چوونەژوورەوە'}
+            چوونەژوورەوە
           </button>
 
           <div className="flex flex-col items-center gap-2.5 pt-2 border-t border-neutral-200">
@@ -745,7 +697,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               type="button"
               onClick={() => void handlePasswordReset()}
               disabled={sendingReset}
-              className="text-xs font-medium text-neutral-600 hover:text-[#A97250] transition-colors cursor-pointer"
+              className="text-xs font-medium text-neutral-600 hover:text-[#A97250] transition-colors cursor-pointer py-1"
             >
               {sendingReset ? 'دەنێردرێت...' : 'وشەی نهێنیت لەبیرچووە؟ دانان یان گۆڕینی پاسۆرد'}
             </button>
@@ -753,7 +705,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               type="button"
               onClick={() => void handleGoogleFallbackSignIn()}
               disabled={signingIn}
-              className="w-full py-2 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-md transition-colors cursor-pointer"
+              className="w-full py-2.5 sm:py-2 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-md transition-colors cursor-pointer"
             >
               چوونەژوورەوەی خێرا بە گووگڵ (بۆ دانانی پاسۆردی نوێ)
             </button>
@@ -1182,165 +1134,299 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               )}
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-right border-collapse">
-                <thead>
-                  <tr className="bg-neutral-50 border-b border-neutral-200 text-[11.5px] font-semibold text-neutral-600">
-                    <th className="py-3 px-3 w-10 text-center">
-                      <button
-                        type="button"
-                        onClick={toggleSelectAll}
-                        aria-label="دیاریکردنی هەمووی"
-                        className="text-neutral-600 hover:text-neutral-900 cursor-pointer align-middle"
-                      >
-                        {allFilteredSelected ? (
-                          <CheckSquare className="w-4 h-4 text-[#A97250]" />
-                        ) : (
-                          <Square className="w-4 h-4" />
-                        )}
-                      </button>
-                    </th>
-                    <th className="py-3 px-2 w-10 text-center">#</th>
-                    <th className="py-3 px-3">ناوی چواری</th>
-                    <th className="py-3 px-3">ژ.مۆبایل</th>
-                    <th className="py-3 px-3">لق / ناوچە</th>
-                    <th className="py-3 px-3">شار</th>
-                    <th className="py-3 px-3">ڕەگەز</th>
-                    <th className="py-3 px-3">بەروار</th>
-                    <th className="py-3 px-3">دۆخ</th>
-                    <th className="py-3 px-3 text-left">کردارەکان</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-100 text-[13px]">
-                  {filteredSubmissions.map((sub, index) => {
-                    const isChecked = selectedIds.has(sub.id);
-                    const branchText = sub.branch || sub.headerBranch;
-                    const areaText = sub.area || sub.headerArea;
-                    return (
-                      <tr
-                        key={sub.id}
-                        className={`transition-colors hover:bg-neutral-50 ${
-                          isChecked ? 'bg-[#A97250]/[0.05]' : ''
-                        }`}
-                      >
-                        <td className="py-2.5 px-3 text-center">
+            <>
+              {/* Mobile Touch-Friendly Card List */}
+              <div className="md:hidden divide-y divide-neutral-200">
+                <div className="px-3.5 py-2.5 bg-neutral-50 flex items-center justify-between text-xs text-neutral-600">
+                  <button
+                    type="button"
+                    onClick={toggleSelectAll}
+                    className="inline-flex items-center gap-2 font-semibold text-neutral-700 cursor-pointer py-1"
+                  >
+                    {allFilteredSelected ? (
+                      <CheckSquare className="w-4 h-4 text-[#A97250]" />
+                    ) : (
+                      <Square className="w-4 h-4" />
+                    )}
+                    دیاریکردنی هەمووی ({filteredSubmissions.length})
+                  </button>
+                  {selectedIds.size > 0 && (
+                    <span className="font-semibold text-[#A97250] tabular-nums">
+                      {selectedIds.size} دیاریکراوە
+                    </span>
+                  )}
+                </div>
+
+                {filteredSubmissions.map((sub, index) => {
+                  const isChecked = selectedIds.has(sub.id);
+                  const branchText = sub.branch || sub.headerBranch;
+                  const areaText = sub.area || sub.headerArea;
+                  return (
+                    <div
+                      key={`m-${sub.id}`}
+                      className={`p-3.5 space-y-2.5 ${isChecked ? 'bg-[#A97250]/[0.05]' : ''}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
                           <button
                             type="button"
                             onClick={() => toggleSelectRow(sub.id)}
                             aria-label="دیاریکردنی فۆرم"
-                            className="text-neutral-500 hover:text-neutral-900 cursor-pointer align-middle"
+                            className="mt-0.5 text-neutral-500 hover:text-neutral-900 cursor-pointer"
                           >
                             {isChecked ? (
-                              <CheckSquare className="w-4 h-4 text-[#A97250]" />
+                              <CheckSquare className="w-5 h-5 text-[#A97250]" />
                             ) : (
-                              <Square className="w-4 h-4" />
+                              <Square className="w-5 h-5" />
                             )}
                           </button>
-                        </td>
-                        <td className="py-2.5 px-2 text-center text-xs text-neutral-500 tabular-nums">
-                          {index + 1}
-                        </td>
-                        <td className="py-2.5 px-3 font-semibold text-neutral-900 whitespace-nowrap">
-                          {getFullName(sub) || '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-neutral-700 tabular-nums whitespace-nowrap" dir="ltr">
-                          {sub.mobileNumber || '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-neutral-700 whitespace-nowrap">
-                          {branchText || areaText ? (
-                            <span>
-                              {branchText || '—'}
-                              {areaText ? ` / ${areaText}` : ''}
-                            </span>
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 text-neutral-700 whitespace-nowrap">
-                          {sub.city || '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-neutral-700 whitespace-nowrap">
-                          {sub.gender || '—'}
-                        </td>
-                        <td className="py-2.5 px-3 text-xs text-neutral-600 tabular-nums whitespace-nowrap">
-                          {formatDateKurdish(sub.createdAt)}
-                        </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span
-                            className={`text-xs font-semibold ${STATUS_TEXT_COLORS[sub.status]}`}
-                          >
-                            {STATUS_LABELS[sub.status]}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-left whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => void openPreviewModal(sub)}
-                              title="بینینی فۆرم"
-                              className="p-1.5 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded transition-colors cursor-pointer"
-                            >
-                              <Eye className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handlePrintForms([sub])}
-                              disabled={Boolean(busyAction)}
-                              title="پرینتکردنی فۆرم"
-                              className="p-1.5 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded transition-colors cursor-pointer"
-                            >
-                              <Printer className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleExportPdf(
-                                  [sub],
-                                  `form-${(sub.firstName || sub.id).replace(/\s+/g, '-')}.pdf`
-                                )
-                              }
-                              disabled={Boolean(busyAction)}
-                              title="داگرتنی PDF"
-                              className="p-1.5 text-[#A97250] hover:bg-[#A97250]/10 rounded transition-colors cursor-pointer"
-                            >
-                              <Download className="w-4 h-4" />
-                            </button>
-                            {confirmDeleteId === sub.id ? (
-                              <div className="inline-flex items-center gap-1 mr-1">
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteSubmission(sub.id)}
-                                  disabled={deletingId === sub.id}
-                                  className="px-2 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer"
-                                >
-                                  {deletingId === sub.id ? '...' : 'دڵنیام'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(null)}
-                                  className="px-2 py-1 text-[11px] font-medium text-neutral-600 hover:text-neutral-900 cursor-pointer"
-                                >
-                                  لابردن
-                                </button>
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-neutral-900 truncate">
+                              {index + 1}. {getFullName(sub) || '—'}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-neutral-600">
+                              <span dir="ltr" className="tabular-nums font-medium">
+                                {sub.mobileNumber || '—'}
+                              </span>
+                              <span>·</span>
+                              <span>{sub.city || '—'}</span>
+                              <span>·</span>
+                              <span className="tabular-nums">{formatDateKurdish(sub.createdAt)}</span>
+                            </div>
+                            {(branchText || areaText) && (
+                              <div className="mt-0.5 text-xs text-neutral-500">
+                                {branchText || '—'}
+                                {areaText ? ` / ${areaText}` : ''}
                               </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(sub.id)}
-                                title="سڕینەوە"
-                                className="p-1.5 text-neutral-500 hover:text-red-700 hover:bg-red-50 rounded transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
                             )}
                           </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </div>
+
+                        <span
+                          className={`text-xs font-bold shrink-0 ${STATUS_TEXT_COLORS[sub.status]}`}
+                        >
+                          {STATUS_LABELS[sub.status]}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void openPreviewModal(sub)}
+                          className="inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-neutral-800 bg-neutral-100 hover:bg-neutral-200 rounded-md cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          بینین
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handlePrintForms([sub])}
+                          disabled={Boolean(busyAction)}
+                          className="inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-neutral-800 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          پرینت
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleExportPdf(
+                              [sub],
+                              `form-${(sub.firstName || sub.id).replace(/\s+/g, '-')}.pdf`
+                            )
+                          }
+                          disabled={Boolean(busyAction)}
+                          className="inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-md cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          PDF
+                        </button>
+                        {confirmDeleteId === sub.id ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteSubmission(sub.id)}
+                            disabled={deletingId === sub.id}
+                            className="inline-flex items-center justify-center py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md cursor-pointer"
+                          >
+                            {deletingId === sub.id ? '...' : 'دڵنیام'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(sub.id)}
+                            className="inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded-md cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            سڕینەوە
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Data Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-right border-collapse">
+                  <thead>
+                    <tr className="bg-neutral-50 border-b border-neutral-200 text-[11.5px] font-semibold text-neutral-600">
+                      <th className="py-3 px-3 w-10 text-center">
+                        <button
+                          type="button"
+                          onClick={toggleSelectAll}
+                          aria-label="دیاریکردنی هەمووی"
+                          className="text-neutral-600 hover:text-neutral-900 cursor-pointer align-middle"
+                        >
+                          {allFilteredSelected ? (
+                            <CheckSquare className="w-4 h-4 text-[#A97250]" />
+                          ) : (
+                            <Square className="w-4 h-4" />
+                          )}
+                        </button>
+                      </th>
+                      <th className="py-3 px-2 w-10 text-center">#</th>
+                      <th className="py-3 px-3">ناوی چواری</th>
+                      <th className="py-3 px-3">ژ.مۆبایل</th>
+                      <th className="py-3 px-3">لق / ناوچە</th>
+                      <th className="py-3 px-3">شار</th>
+                      <th className="py-3 px-3">ڕەگەز</th>
+                      <th className="py-3 px-3">بەروار</th>
+                      <th className="py-3 px-3">دۆخ</th>
+                      <th className="py-3 px-3 text-left">کردارەکان</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100 text-[13px]">
+                    {filteredSubmissions.map((sub, index) => {
+                      const isChecked = selectedIds.has(sub.id);
+                      const branchText = sub.branch || sub.headerBranch;
+                      const areaText = sub.area || sub.headerArea;
+                      return (
+                        <tr
+                          key={sub.id}
+                          className={`transition-colors hover:bg-neutral-50 ${
+                            isChecked ? 'bg-[#A97250]/[0.05]' : ''
+                          }`}
+                        >
+                          <td className="py-2.5 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => toggleSelectRow(sub.id)}
+                              aria-label="دیاریکردنی فۆرم"
+                              className="text-neutral-500 hover:text-neutral-900 cursor-pointer align-middle"
+                            >
+                              {isChecked ? (
+                                <CheckSquare className="w-4 h-4 text-[#A97250]" />
+                              ) : (
+                                <Square className="w-4 h-4" />
+                              )}
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-2 text-center text-xs text-neutral-500 tabular-nums">
+                            {index + 1}
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold text-neutral-900 whitespace-nowrap">
+                            {getFullName(sub) || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-neutral-700 tabular-nums whitespace-nowrap" dir="ltr">
+                            {sub.mobileNumber || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-neutral-700 whitespace-nowrap">
+                            {branchText || areaText ? (
+                              <span>
+                                {branchText || '—'}
+                                {areaText ? ` / ${areaText}` : ''}
+                              </span>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-neutral-700 whitespace-nowrap">
+                            {sub.city || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-neutral-700 whitespace-nowrap">
+                            {sub.gender || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-xs text-neutral-600 tabular-nums whitespace-nowrap">
+                            {formatDateKurdish(sub.createdAt)}
+                          </td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            <span
+                              className={`text-xs font-semibold ${STATUS_TEXT_COLORS[sub.status]}`}
+                            >
+                              {STATUS_LABELS[sub.status]}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-left whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => void openPreviewModal(sub)}
+                                title="بینینی فۆرم"
+                                className="p-1.5 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded transition-colors cursor-pointer"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handlePrintForms([sub])}
+                                disabled={Boolean(busyAction)}
+                                title="پرینتکردنی فۆرم"
+                                className="p-1.5 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded transition-colors cursor-pointer"
+                              >
+                                <Printer className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleExportPdf(
+                                    [sub],
+                                    `form-${(sub.firstName || sub.id).replace(/\s+/g, '-')}.pdf`
+                                  )
+                                }
+                                disabled={Boolean(busyAction)}
+                                title="داگرتنی PDF"
+                                className="p-1.5 text-[#A97250] hover:bg-[#A97250]/10 rounded transition-colors cursor-pointer"
+                              >
+                                <Download className="w-4 h-4" />
+                              </button>
+                              {confirmDeleteId === sub.id ? (
+                                <div className="inline-flex items-center gap-1 mr-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteSubmission(sub.id)}
+                                    disabled={deletingId === sub.id}
+                                    className="px-2 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer"
+                                  >
+                                    {deletingId === sub.id ? '...' : 'دڵنیام'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="px-2 py-1 text-[11px] font-medium text-neutral-600 hover:text-neutral-900 cursor-pointer"
+                                  >
+                                    لابردن
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(sub.id)}
+                                  title="سڕینەوە"
+                                  className="p-1.5 text-neutral-500 hover:text-red-700 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       </div>
@@ -1588,7 +1674,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </div>
 
       {/* Dedicated Print-Only Container: prints every selected/filtered form on its own crisp A4 sheet */}
-      <div className="hidden print-only-container">
+      <div ref={printContainerRef} className="hidden print-only-container">
         {batchRenderList.map((sub) => {
           const atts = attachmentsBySubId[sub.id] || [];
           return (

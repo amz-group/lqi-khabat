@@ -1,5 +1,6 @@
 import { toJpeg } from 'html-to-image';
 import { jsPDF } from 'jspdf';
+import { waitForImagesReady } from './imageUtils';
 
 export async function exportSheetElementsToPdf(
   elements: HTMLElement[],
@@ -18,18 +19,16 @@ export async function exportSheetElementsToPdf(
   const pageWidth = 210;
   const pageHeight = 297;
 
-  // Ensure web fonts are fully loaded before rasterizing
-  if (document.fonts && document.fonts.ready) {
-    await document.fonts.ready;
-  }
-
   for (let i = 0; i < elements.length; i += 1) {
     const el = elements[i];
     onProgress?.(i + 1, elements.length);
 
+    // Ensure web fonts and all uploaded images inside this sheet are decoded before rasterizing
+    await waitForImagesReady(el);
+
     const dataUrl = await toJpeg(el, {
-      quality: 0.94,
-      pixelRatio: 2,
+      quality: 0.95,
+      pixelRatio: 2.2,
       backgroundColor: '#ffffff',
       cacheBust: true,
     });

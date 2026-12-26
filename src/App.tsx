@@ -1,9 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { CheckCircle2, Download, Loader2, LogOut, Printer, RotateCcw, Send } from 'lucide-react';
+import {
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  Loader2,
+  LogOut,
+  Printer,
+  RotateCcw,
+  Send,
+} from 'lucide-react';
 import { auth, checkIsAdminUser, signOutAdmin } from './lib/firebase';
 import { submitMembershipForm } from './lib/submissionsApi';
 import { exportSheetElementsToPdf } from './lib/pdfExport';
+import { waitForImagesReady } from './lib/imageUtils';
 import {
   EMPTY_FORM_DATA,
   type LocalAttachmentDraft,
@@ -13,10 +23,20 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PaperFormSheet, type PhotoValidationErrors } from './components/PaperFormSheet';
 import { AdminDashboard } from './components/AdminDashboard';
 
-type ActiveTab = 'form' | 'admin';
+function checkIsAdminRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  const hash = window.location.hash.replace(/\/+$/, '').toLowerCase();
+  return (
+    pathname === '/admin' ||
+    pathname.endsWith('/admin') ||
+    hash === '#/admin' ||
+    hash === '#admin'
+  );
+}
 
 function AppContent() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('form');
+  const [isAdminPage, setIsAdminPage] = useState<boolean>(() => checkIsAdminRoute());
 
   // Auth state
   const [user, setUser] = useState<User | null>(null);
@@ -43,6 +63,23 @@ function AppContent() {
   const [exportingCopy, setExportingCopy] = useState(false);
 
   const submittedPdfRef = useRef<HTMLDivElement>(null);
+
+  // Sync standalone /admin route on browser navigation
+  useEffect(() => {
+    const syncRoute = () => setIsAdminPage(checkIsAdminRoute());
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
+
+  const navigateToPublicForm = () => {
+    window.history.pushState({}, '', '/');
+    setIsAdminPage(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
@@ -85,6 +122,11 @@ function AppContent() {
     setFieldErrors({});
     setPhotoErrors({});
     setSubmitError('');
+  };
+
+  const handleSafePrint = async () => {
+    await waitForImagesReady(document);
+    window.print();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -184,126 +226,115 @@ function AppContent() {
   };
 
   return (
-    <div dir="rtl" className="min-h-screen flex flex-col bg-[#F3F4F6]">
-      {/* Clean 3-Zone Top Bar (hidden when printing) */}
+    <div dir="rtl" className="print-reset-wrapper min-h-screen flex flex-col bg-[#F3F4F6]">
+      {/* Clean Top Bar (hidden when printing). Admin link is strictly standalone at /admin */}
       <header className="no-print sticky top-0 z-30 bg-white border-b border-neutral-200">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('form')}
-            className="text-base font-bold tracking-tight text-neutral-900 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            فۆرمی ئەندامگیری
-          </button>
+        <div className="max-w-[1360px] mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-3">
+          {isAdminPage ? (
+            <>
+              <div className="text-sm sm:text-base font-bold tracking-tight text-neutral-900 whitespace-nowrap truncate">
+                داشبۆردی ئەدمین
+              </div>
 
-          {/* Zone 2: Concise Single-Line Navigation Links */}
-          <nav className="flex items-center gap-6 text-sm font-medium">
-            <button
-              type="button"
-              onClick={() => setActiveTab('form')}
-              className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
-                activeTab === 'form'
-                  ? 'text-[#A97250] border-[#A97250] font-bold'
-                  : 'text-neutral-600 border-transparent hover:text-neutral-900'
-              }`}
-            >
-              پڕکردنەوەی فۆرم
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('admin')}
-              className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
-                activeTab === 'admin'
-                  ? 'text-[#A97250] border-[#A97250] font-bold'
-                  : 'text-neutral-600 border-transparent hover:text-neutral-900'
-              }`}
-            >
-              داشبۆردی ئەدمین
-            </button>
-          </nav>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={navigateToPublicForm}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  فۆرمی گشتی
+                </button>
+                {user && (
+                  <button
+                    type="button"
+                    onClick={() => void signOutAdmin()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    چوونەدەرەوە
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="text-sm sm:text-base font-bold tracking-tight text-neutral-900 whitespace-nowrap truncate">
+                فۆرمی ئەندامگیری
+              </div>
 
-          {/* Zone 3: Single Primary Action */}
-          <div className="flex items-center shrink-0">
-            {activeTab === 'admin' && user ? (
               <button
                 type="button"
-                onClick={() => void signOutAdmin()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                چوونەدەرەوە
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => void handleSafePrint()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
                 پرینتکردن
               </button>
-            )}
-          </div>
+            </>
+          )}
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1">
-        {activeTab === 'form' ? (
-          <div className="py-6 sm:py-8 px-3 sm:px-6">
+      <main className="print-reset-wrapper flex-1">
+        {!isAdminPage ? (
+          <div className="print-reset-wrapper py-4 sm:py-8 px-2.5 sm:px-6 pb-8">
             {submittedRecord ? (
-              <div className="max-w-[820px] mx-auto space-y-6">
+              <div className="print-reset-wrapper max-w-[820px] mx-auto space-y-5">
                 {/* Confirmation Card (hidden on print) */}
-                <div className="no-print bg-white border border-neutral-200 rounded-lg p-6 sm:p-7 text-right space-y-4">
+                <div className="no-print bg-white border border-neutral-200 rounded-lg p-5 sm:p-7 text-right space-y-4">
                   <div className="flex items-start gap-3">
                     <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" />
                     <div className="space-y-1">
-                      <h1 className="text-lg font-bold text-neutral-900">
+                      <h1 className="text-base sm:text-lg font-bold text-neutral-900">
                         فۆرمەکەت بە سەرکەوتوویی نێردرا
                       </h1>
                       <p className="text-sm text-neutral-600 leading-relaxed">
                         سوپاس بۆ پڕکردنەوەی فۆرمی ئەندامگیری. زانیارییەکانت گەیشتە بەشی ڕێکخستن و مەکتەبی سکرتاریەت.
                       </p>
                       <div className="text-xs text-neutral-500 pt-1 tabular-nums">
-                        کۆدی فۆرم: <span dir="ltr" className="font-semibold text-neutral-800">{submittedRecord.id}</span>
+                        کۆدی فۆرم:{' '}
+                        <span dir="ltr" className="font-semibold text-neutral-800">
+                          {submittedRecord.id}
+                        </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                  <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 pt-2">
                     <button
                       type="button"
                       onClick={() => setSubmittedRecord(null)}
-                      className="px-4 py-2 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-md transition-colors cursor-pointer"
+                      className="w-full sm:w-auto px-4 py-3 sm:py-2 text-sm sm:text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-md transition-colors cursor-pointer"
                     >
                       پڕکردنەوەی فۆرمێکی نوێ
                     </button>
                     <button
                       type="button"
-                      onClick={() => window.print()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-neutral-800 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md transition-colors cursor-pointer"
+                      onClick={() => void handleSafePrint()}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-3 sm:py-2 text-sm sm:text-xs font-semibold text-neutral-800 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md transition-colors cursor-pointer"
                     >
-                      <Printer className="w-3.5 h-3.5" />
+                      <Printer className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       پرینتکردنی کۆپی فۆرمەکەت
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleDownloadOwnCopyPdf()}
                       disabled={exportingCopy}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-neutral-800 bg-white border border-neutral-300 hover:bg-neutral-50 disabled:opacity-50 rounded-md transition-colors cursor-pointer"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-3 sm:py-2 text-sm sm:text-xs font-semibold text-neutral-800 bg-white border border-neutral-300 hover:bg-neutral-50 disabled:opacity-50 rounded-md transition-colors cursor-pointer"
                     >
                       {exportingCopy ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
                       ) : (
-                        <Download className="w-3.5 h-3.5" />
+                        <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       )}
                       داگرتنی کۆپی بە PDF
                     </button>
                   </div>
                 </div>
 
-                {/* Submitted Exact Paper Sheet Preview (also prints cleanly!) */}
+                {/* Submitted Exact Paper Sheet Preview (prints on 1 exact A4 page!) */}
                 <PaperFormSheet
                   data={submittedRecord.data}
                   mode="view"
@@ -327,7 +358,11 @@ function AppContent() {
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} noValidate className="max-w-[820px] mx-auto space-y-5">
+              <form
+                onSubmit={handleSubmit}
+                noValidate
+                className="print-reset-wrapper max-w-[820px] mx-auto space-y-4 sm:space-y-5"
+              >
                 {/* The 1-to-1 Exact Paper Membership Form */}
                 <PaperFormSheet
                   data={formData}
@@ -354,11 +389,13 @@ function AppContent() {
                   photoErrors={photoErrors}
                 />
 
-                {/* Validation & Submit Controls Bar (hidden when printing) */}
-                <div className="no-print bg-white border border-neutral-200 rounded-lg px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                {/* Validation & Submit Controls Bar (mobile-optimized touch buttons, hidden on print) */}
+                <div className="no-print bg-white border border-neutral-200 rounded-lg p-4 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
                   <div className="text-right">
                     {submitError ? (
-                      <p className="text-xs font-semibold text-red-700">{submitError}</p>
+                      <p className="text-xs sm:text-xs font-semibold text-red-700 leading-relaxed">
+                        {submitError}
+                      </p>
                     ) : (
                       <p className="text-xs text-neutral-600">
                         تکایە دڵنیابە لە ڕاستی زانیارییەکانت پێش ناردنی فۆرمەکە.
@@ -366,26 +403,26 @@ function AppContent() {
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2.5 shrink-0">
+                  <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
                     <button
                       type="button"
                       onClick={handleResetForm}
                       disabled={submitting}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-3 sm:py-2 text-sm sm:text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
+                      <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       پاککردنەوە
                     </button>
 
                     <button
                       type="submit"
                       disabled={submitting}
-                      className="inline-flex items-center gap-2 px-6 py-2 text-sm font-bold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-60 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-2 px-6 py-3.5 sm:py-2.5 text-base sm:text-sm font-bold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-60 rounded-md transition-colors cursor-pointer whitespace-nowrap"
                     >
                       {submitting ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <Loader2 className="w-5 h-5 sm:w-4 sm:h-4 animate-spin" />
                       ) : (
-                        <Send className="w-4 h-4" />
+                        <Send className="w-5 h-5 sm:w-4 sm:h-4" />
                       )}
                       {submitting ? 'فۆرم دەنێردرێت...' : 'ناردنی فۆرم'}
                     </button>

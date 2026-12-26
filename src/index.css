@@ -4,12 +4,14 @@
   html {
     font-family: 'Vazirmatn', 'IBM Plex Sans Arabic', Tahoma, Arial, sans-serif;
     direction: rtl;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
     font-family: 'Vazirmatn', 'IBM Plex Sans Arabic', Tahoma, Arial, sans-serif;
     background-color: #f3f4f6;
     color: #1c1e21;
+    overflow-x: hidden;
   }
 }
 
@@ -17,7 +19,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Exact paper form colors & print styling */
+/* Exact paper form colors & styling */
 .paper-copper-banner {
   background: linear-gradient(90deg, #ae7552 0%, #bf8966 50%, #ae7552 100%);
   border: 1px solid #6e4830;
@@ -38,7 +40,279 @@
   border-color: #8f5b3a;
 }
 
-/* Print layout: hides UI chrome and prints every form sheet on its own exact A4 page */
+/* ============================================================================
+   Responsive paper grid helpers:
+   - Mobile (< 768px): ergonomic stacked fields with generous tap targets
+   - Desktop (>= 768px): exact 1-to-1 paper columns
+   - .paper-force-layout (PDF export) & @media print: strictly locked single-page A4
+   ============================================================================ */
+.paper-header-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.paper-grid-4 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem 0.625rem;
+}
+
+.paper-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem 0.75rem;
+}
+
+.paper-grid-3-personal {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem 0.625rem;
+}
+
+.paper-grid-family {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem 0.625rem;
+}
+
+.paper-grid-edu-top {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem 0.75rem;
+}
+
+.paper-grid-3-edu {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem 0.625rem;
+}
+
+.paper-grid-geo-bottom {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem 0.75rem;
+  align-items: center;
+}
+
+.paper-field-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.25rem;
+}
+
+.paper-photo-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+}
+
+.paper-id-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.paper-id-grid[data-count='1'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 640px) {
+  .paper-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .paper-field-row {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.375rem;
+  }
+  .paper-photo-row {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+}
+
+@media (min-width: 768px) {
+  .paper-header-grid {
+    grid-template-columns: 1.15fr 0.7fr 1.15fr;
+    gap: 0.5rem;
+  }
+  .paper-grid-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.45rem 0.625rem;
+  }
+  .paper-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem 0.75rem;
+  }
+  .paper-grid-3-personal {
+    grid-template-columns: 1.35fr 0.85fr 1.1fr;
+    gap: 0.45rem 0.625rem;
+  }
+  .paper-grid-family {
+    grid-template-columns: 1.35fr 1.95fr;
+    gap: 0.45rem 0.625rem;
+  }
+  .paper-grid-edu-top {
+    grid-template-columns: 1.35fr 1fr;
+    gap: 0.45rem 0.75rem;
+  }
+  .paper-grid-3-edu {
+    grid-template-columns: 1.1fr 0.65fr 1.25fr;
+    gap: 0.45rem 0.625rem;
+  }
+  .paper-grid-geo-bottom {
+    grid-template-columns: 0.95fr 1.55fr;
+    gap: 0.45rem 0.75rem;
+  }
+  .paper-id-grid[data-count='1'] {
+    grid-template-columns: minmax(0, 320px);
+  }
+  .paper-id-grid[data-count='2'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .paper-id-grid[data-count='3'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .paper-id-grid[data-count='4'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Forced exact A4 single-page geometry (used by PDF staging) */
+.paper-force-layout {
+  width: 794px !important;
+  height: 1120px !important;
+  max-height: 1120px !important;
+  padding: 20px 28px !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.paper-force-layout .paper-header-grid {
+  grid-template-columns: 1.15fr 0.7fr 1.15fr !important;
+  gap: 6px !important;
+  margin-bottom: 6px !important;
+}
+
+.paper-force-layout .paper-header-emblem {
+  height: 58px !important;
+}
+
+.paper-force-layout .paper-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 5px 8px !important;
+}
+
+.paper-force-layout .paper-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 5px 10px !important;
+}
+
+.paper-force-layout .paper-grid-3-personal {
+  grid-template-columns: 1.35fr 0.85fr 1.1fr !important;
+  gap: 5px 8px !important;
+}
+
+.paper-force-layout .paper-grid-family {
+  grid-template-columns: 1.35fr 1.95fr !important;
+  gap: 5px 8px !important;
+}
+
+.paper-force-layout .paper-grid-edu-top {
+  grid-template-columns: 1.35fr 1fr !important;
+  gap: 5px 10px !important;
+}
+
+.paper-force-layout .paper-grid-3-edu {
+  grid-template-columns: 1.1fr 0.65fr 1.25fr !important;
+  gap: 5px 8px !important;
+}
+
+.paper-force-layout .paper-grid-geo-bottom {
+  grid-template-columns: 0.95fr 1.55fr !important;
+  gap: 5px 10px !important;
+}
+
+.paper-force-layout .paper-field-row {
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 5px !important;
+}
+
+.paper-force-layout .paper-photo-row {
+  flex-direction: row !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+}
+
+.paper-force-layout .paper-section-ribbon-wrap {
+  margin-top: 7px !important;
+  margin-bottom: 5px !important;
+}
+
+.paper-force-layout .paper-section-ribbon {
+  font-size: 11.5px !important;
+  padding: 3px 16px !important;
+  min-width: 145px !important;
+}
+
+.paper-force-layout .paper-input-text {
+  font-size: 11.5px !important;
+  min-height: 24px !important;
+  padding: 2px 6px !important;
+  line-height: 1.35 !important;
+}
+
+.paper-force-layout .paper-field-label {
+  font-size: 11px !important;
+}
+
+.paper-force-layout .paper-stack-rows {
+  gap: 5px !important;
+}
+
+.paper-force-layout .paper-id-grid[data-count='1'] {
+  grid-template-columns: minmax(0, 310px) !important;
+}
+
+.paper-force-layout .paper-id-grid[data-count='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+.paper-force-layout .paper-id-grid[data-count='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+.paper-force-layout .paper-id-grid[data-count='4'] {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+
+.paper-force-layout .paper-id-photo-img {
+  height: 158px !important;
+}
+
+.paper-force-layout .paper-personal-photo-img {
+  width: 108px !important;
+  height: 132px !important;
+}
+
+.paper-force-layout .paper-notes-content {
+  min-height: 44px !important;
+  max-height: 64px !important;
+  overflow: hidden !important;
+  font-size: 11px !important;
+}
+
+/* ============================================================================
+   Print layout: strictly ONE exact A4 page per form sheet (zero overflow to page 2)
+   ============================================================================ */
 @page {
   size: A4 portrait;
   margin: 0;
@@ -50,6 +324,7 @@
     background: #ffffff !important;
     margin: 0 !important;
     padding: 0 !important;
+    width: 210mm !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
@@ -60,17 +335,34 @@
 
   .print-only-container {
     display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-reset-wrapper {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    background: #ffffff !important;
+    min-height: 0 !important;
   }
 
   .print-a4-sheet {
     width: 210mm !important;
-    min-height: 297mm !important;
     max-width: 210mm !important;
-    margin: 0 auto !important;
-    padding: 9mm 11mm !important;
+    height: 296mm !important;
+    max-height: 296mm !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 5.5mm 7.5mm !important;
     box-shadow: none !important;
     border: none !important;
+    border-radius: 0 !important;
     background: #ffffff !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
     page-break-after: always !important;
     break-after: page !important;
     page-break-inside: avoid !important;
@@ -80,5 +372,147 @@
   .print-a4-sheet:last-child {
     page-break-after: auto !important;
     break-after: auto !important;
+  }
+
+  .print-a4-sheet .paper-header-grid {
+    grid-template-columns: 1.15fr 0.7fr 1.15fr !important;
+    gap: 5px !important;
+    margin-bottom: 5px !important;
+  }
+
+  .print-a4-sheet .paper-header-title {
+    text-align: right !important;
+    font-size: 11.5px !important;
+    line-height: 1.65 !important;
+  }
+
+  .print-a4-sheet .paper-header-emblem {
+    height: 58px !important;
+  }
+
+  .print-a4-sheet .paper-header-meta {
+    background: transparent !important;
+    border: none !important;
+    padding: 0 !important;
+    font-size: 11px !important;
+  }
+
+  .print-a4-sheet .paper-copper-banner {
+    padding: 4px 0 !important;
+    font-size: 14px !important;
+    margin-bottom: 4px !important;
+  }
+
+  .print-a4-sheet .paper-section-ribbon-wrap {
+    margin-top: 6px !important;
+    margin-bottom: 4px !important;
+  }
+
+  .print-a4-sheet .paper-section-ribbon {
+    font-size: 11.5px !important;
+    padding: 3px 16px !important;
+    min-width: 145px !important;
+  }
+
+  .print-a4-sheet .paper-grid-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 4px 8px !important;
+  }
+
+  .print-a4-sheet .paper-grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 4px 10px !important;
+  }
+
+  .print-a4-sheet .paper-grid-3-personal {
+    grid-template-columns: 1.35fr 0.85fr 1.1fr !important;
+    gap: 4px 8px !important;
+  }
+
+  .print-a4-sheet .paper-grid-family {
+    grid-template-columns: 1.35fr 1.95fr !important;
+    gap: 4px 8px !important;
+  }
+
+  .print-a4-sheet .paper-grid-edu-top {
+    grid-template-columns: 1.35fr 1fr !important;
+    gap: 4px 10px !important;
+  }
+
+  .print-a4-sheet .paper-grid-3-edu {
+    grid-template-columns: 1.1fr 0.65fr 1.25fr !important;
+    gap: 4px 8px !important;
+  }
+
+  .print-a4-sheet .paper-grid-geo-bottom {
+    grid-template-columns: 0.95fr 1.55fr !important;
+    gap: 4px 10px !important;
+  }
+
+  .print-a4-sheet .paper-field-row {
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 5px !important;
+  }
+
+  .print-a4-sheet .paper-photo-row {
+    flex-direction: row !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .print-a4-sheet .paper-stack-rows {
+    gap: 4px !important;
+  }
+
+  .print-a4-sheet .paper-field-label {
+    font-size: 11px !important;
+  }
+
+  .print-a4-sheet .paper-input-text {
+    font-size: 11.5px !important;
+    min-height: 23px !important;
+    padding: 2px 6px !important;
+    line-height: 1.35 !important;
+  }
+
+  .print-a4-sheet .paper-id-grid[data-count='1'] {
+    grid-template-columns: minmax(0, 310px) !important;
+  }
+
+  .print-a4-sheet .paper-id-grid[data-count='2'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .print-a4-sheet .paper-id-grid[data-count='3'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
+  .print-a4-sheet .paper-id-grid[data-count='4'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+
+  .print-a4-sheet .paper-id-photo-img {
+    height: 158px !important;
+    object-fit: contain !important;
+  }
+
+  .print-a4-sheet .paper-personal-photo-img {
+    width: 108px !important;
+    height: 132px !important;
+    object-fit: contain !important;
+  }
+
+  .print-a4-sheet .paper-notes-content {
+    min-height: 44px !important;
+    max-height: 62px !important;
+    overflow: hidden !important;
+    font-size: 11px !important;
+  }
+
+  .print-a4-sheet img {
+    image-rendering: auto !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }

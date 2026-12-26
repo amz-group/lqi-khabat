@@ -1,11 +1,12 @@
 import type { LocalAttachmentDraft } from '../types/form';
 
-const MAX_DATA_URL_LENGTH = 220000; // safely below 450000 Firestore rule ceiling
+// Safely below the 450,000-character Firestore rule ceiling while preserving crisp print clarity
+const MAX_DATA_URL_LENGTH = 360000;
 
 export async function compressImageFile(
   file: File,
   kind: 'id_card' | 'personal_photo',
-  maxDimension = 760
+  maxDimension = 1100
 ): Promise<LocalAttachmentDraft> {
   const imageUrl = URL.createObjectURL(file);
   try {
@@ -29,23 +30,25 @@ export async function compressImageFile(
     const renderAt = (w: number, h: number, quality: number): string => {
       canvas.width = Math.max(1, w);
       canvas.height = Math.max(1, h);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       return canvas.toDataURL('image/jpeg', quality);
     };
 
-    let quality = 0.78;
+    let quality = 0.86;
     let dataUrl = renderAt(currentWidth, currentHeight, quality);
 
-    // Iteratively reduce quality and dimensions until strictly under MAX_DATA_URL_LENGTH
-    for (let attempt = 0; attempt < 8 && dataUrl.length > MAX_DATA_URL_LENGTH; attempt += 1) {
-      if (quality > 0.35) {
-        quality = Math.max(0.3, quality - 0.14);
+    // Smoothly step down quality/resolution only if needed to stay under MAX_DATA_URL_LENGTH
+    for (let attempt = 0; attempt < 10 && dataUrl.length > MAX_DATA_URL_LENGTH; attempt += 1) {
+      if (quality > 0.5) {
+        quality = Math.max(0.45, quality - 0.08);
       } else {
-        currentWidth = Math.max(200, Math.round(currentWidth * 0.72));
-        currentHeight = Math.max(200, Math.round(currentHeight * 0.72));
-        quality = 0.55;
+        currentWidth = Math.max(360, Math.round(currentWidth * 0.82));
+        currentHeight = Math.max(360, Math.round(currentHeight * 0.82));
+        quality = 0.72;
       }
       dataUrl = renderAt(currentWidth, currentHeight, quality);
     }
@@ -64,4 +67,40 @@ export async function compressImageFile(
   } finally {
     URL.revokeObjectURL(imageUrl);
   }
+}
+
+/**
+ * Ensures all <img> elements inside a container (or the whole document) are fully loaded
+ * and decoded before invoking window.print() or PDF rasterization so uploaded photos
+ * never appear blank or blurry.
+ */
+export async function waitForImagesReady(root: ParentNode = document): Promise<void> {
+  if (document.fonts && document.fonts.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Ignore font readiness failures
+    }
+  }
+
+  const imgs = Array.from(root.querySelectorAll('img'));
+  await Promise.all(
+    imgs.map(async (img) => {
+      if (!img.complete) {
+        await new Promise<void>((resolve) => {
+          const done = () => resolve();
+          img.addEventListener('load', done, { once: true });
+          img.addEventListener('error', done, { once: true });
+          setTimeout(done, 2500);
+        });
+      }
+      if (typeof img.decode === 'function') {
+        try {
+          await img.decode();
+        } catch {
+          // Fallback if decode rejects for cached/data URL images
+        }
+      }
+    })
+  );
 }

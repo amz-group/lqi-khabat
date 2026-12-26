@@ -130,7 +130,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       const compressed = await compressImageFile(
         file,
         kind,
-        kind === 'personal_photo' ? 560 : 760
+        kind === 'personal_photo' ? 760 : 1100
       );
 
       stopStream();
@@ -151,7 +151,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       const compressed = await compressImageFile(
         file,
         kind,
-        kind === 'personal_photo' ? 560 : 760
+        kind === 'personal_photo' ? 760 : 1100
       );
       stopStream();
       onCaptured(compressed);
@@ -169,10 +169,10 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   return (
     <div
       dir="rtl"
-      className="no-print fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+      className="no-print fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4"
     >
-      <div className="bg-white border border-neutral-300 rounded-lg w-full max-w-lg overflow-hidden">
-        <div className="px-4 py-3 border-b border-neutral-200 flex items-center justify-between">
+      <div className="bg-white border border-neutral-300 rounded-t-xl sm:rounded-lg w-full max-w-lg overflow-hidden">
+        <div className="px-4 py-3.5 border-b border-neutral-200 flex items-center justify-between">
           <h3 className="text-sm font-bold text-neutral-900">
             {kind === 'personal_photo'
               ? 'گرتنی وێنەی کەسی بە کامێرا'
@@ -185,9 +185,9 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               onClose();
             }}
             aria-label="داخستن"
-            className="p-1 text-neutral-500 hover:text-neutral-900 rounded cursor-pointer"
+            className="p-2 text-neutral-500 hover:text-neutral-900 rounded cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5 sm:w-4 sm:h-4" />
           </button>
         </div>
 
@@ -207,7 +207,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               <button
                 type="button"
                 onClick={() => nativeCameraInputRef.current?.click()}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-md cursor-pointer"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 sm:py-2 text-sm sm:text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-md cursor-pointer"
               >
                 <Upload className="w-4 h-4" />
                 کردنەوەی کامێرای ئامێرەکە
@@ -230,14 +230,14 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div className="grid grid-cols-2 sm:flex items-center gap-2">
               {!cameraError && (
                 <button
                   type="button"
                   onClick={handleFlipCamera}
                   disabled={starting || capturing}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-md cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-md cursor-pointer whitespace-nowrap"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   گۆڕینی کامێرا
@@ -247,7 +247,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                 type="button"
                 onClick={() => nativeCameraInputRef.current?.click()}
                 disabled={capturing}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-2 text-xs font-semibold text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md cursor-pointer whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5" />
                 کامێرای مۆبایل
@@ -259,7 +259,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                 type="button"
                 onClick={() => void handleCapture()}
                 disabled={starting || capturing}
-                className="inline-flex items-center gap-2 px-5 py-2 text-xs font-bold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 sm:py-2 text-sm sm:text-xs font-bold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-50 rounded-md cursor-pointer whitespace-nowrap"
               >
                 <Camera className="w-4 h-4" />
                 {capturing ? 'چاوەڕوانبە...' : 'وێنەگرتن'}

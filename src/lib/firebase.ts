@@ -1,6 +1,5 @@
 import { initializeApp } from 'firebase/app';
 import {
-  createUserWithEmailAndPassword,
   EmailAuthProvider,
   getAuth,
   GoogleAuthProvider,
@@ -95,21 +94,6 @@ export async function signInAdminWithEmailPassword(
   password: string
 ): Promise<User> {
   const result = await signInWithEmailAndPassword(auth, email.trim(), password);
-  return result.user;
-}
-
-export async function registerAdminWithEmailPassword(
-  email: string,
-  password: string
-): Promise<User> {
-  const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
-  if (result.user && !result.user.emailVerified) {
-    try {
-      await sendEmailVerification(result.user);
-    } catch {
-      // User can resend verification from UI if throttled
-    }
-  }
   return result.user;
 }
 
