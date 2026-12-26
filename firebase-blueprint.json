@@ -1,0 +1,125 @@
+{
+  "entities": {
+    "Submission": {
+      "title": "MembershipFormSubmission",
+      "description": "Electronic membership form submission matching the physical Kurdistan Democratic Students and Youth Union form.",
+      "type": "object",
+      "properties": {
+        "headerBranch": { "type": "string", "maxLength": 120 },
+        "headerArea": { "type": "string", "maxLength": 120 },
+        "headerCommittee": { "type": "string", "maxLength": 160 },
+        "firstName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fatherName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "grandfatherName": { "type": "string", "maxLength": 80 },
+        "greatGrandfatherName": { "type": "string", "maxLength": 80 },
+        "nationalIdNumber": { "type": "string", "maxLength": 30 },
+        "birthDate": { "type": "string", "maxLength": 30 },
+        "mobileNumber": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "gender": { "type": "string", "enum": ["", "نێر", "مێ"] },
+        "maritalStatus": { "type": "string", "enum": ["", "سەڵت", "خێزاندار"] },
+        "familyMembersCount": { "type": "string", "maxLength": 20 },
+        "universityInstitute": { "type": "string", "maxLength": 140 },
+        "college": { "type": "string", "maxLength": 140 },
+        "department": { "type": "string", "maxLength": 140 },
+        "stage": { "type": "string", "maxLength": 60 },
+        "school": { "type": "string", "maxLength": 140 },
+        "city": { "type": "string", "maxLength": 100 },
+        "district": { "type": "string", "maxLength": 100 },
+        "subdistrict": { "type": "string", "maxLength": 100 },
+        "neighborhoodVillage": { "type": "string", "maxLength": 120 },
+        "secretariatOffice": { "type": "string", "maxLength": 140 },
+        "branch": { "type": "string", "maxLength": 120 },
+        "area": { "type": "string", "maxLength": 120 },
+        "representativeCommittee": { "type": "string", "maxLength": 160 },
+        "hasPartyBackground": { "type": "string", "enum": ["", "بەڵێ", "نەخێر"] },
+        "partyBackgroundDetails": { "type": "string", "maxLength": 160 },
+        "hasVoterCard": { "type": "string", "enum": ["", "بەڵێ", "نەخێر"] },
+        "partyIdCode": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "idPhotoCount": { "type": "number" },
+        "hasPersonalPhoto": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["new", "reviewed", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "headerBranch",
+        "headerArea",
+        "headerCommittee",
+        "firstName",
+        "fatherName",
+        "grandfatherName",
+        "greatGrandfatherName",
+        "nationalIdNumber",
+        "birthDate",
+        "mobileNumber",
+        "gender",
+        "maritalStatus",
+        "familyMembersCount",
+        "universityInstitute",
+        "college",
+        "department",
+        "stage",
+        "school",
+        "city",
+        "district",
+        "subdistrict",
+        "neighborhoodVillage",
+        "secretariatOffice",
+        "branch",
+        "area",
+        "representativeCommittee",
+        "hasPartyBackground",
+        "partyBackgroundDetails",
+        "hasVoterCard",
+        "partyIdCode",
+        "notes",
+        "idPhotoCount",
+        "hasPersonalPhoto",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubmissionAttachment": {
+      "title": "SubmissionAttachment",
+      "description": "Compressed image attachment (ID card or personal photo) linked atomically to a submission.",
+      "type": "object",
+      "properties": {
+        "submissionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["id_card", "personal_photo"] },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+        "dataUrl": { "type": "string", "minLength": 20, "maxLength": 450000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submissionId", "kind", "fileName", "mimeType", "dataUrl", "createdAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin record granting dashboard access.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "addedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/Submission" },
+      "description": "Submitted membership forms; public create-only, admin-only read/update/delete."
+    },
+    "/submissions/{submissionId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/SubmissionAttachment" },
+      "description": "Compressed ID and personal photos attached atomically to a submission; admin-only read/delete."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin directory for RBAC dashboard access."
+    }
+  }
+}

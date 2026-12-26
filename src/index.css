@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    font-family: 'Vazirmatn', 'IBM Plex Sans Arabic', Tahoma, Arial, sans-serif;
+    direction: rtl;
+  }
+
+  body {
+    font-family: 'Vazirmatn', 'IBM Plex Sans Arabic', Tahoma, Arial, sans-serif;
+    background-color: #f3f4f6;
+    color: #1c1e21;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Exact paper form colors & print styling */
+.paper-copper-banner {
+  background: linear-gradient(90deg, #ae7552 0%, #bf8966 50%, #ae7552 100%);
+  border: 1px solid #6e4830;
+}
+
+.paper-section-ribbon {
+  background-color: #a97250;
+  border: 1px solid #7d5034;
+}
+
+.paper-input-box {
+  background-color: #e4e6ea;
+  border: 1px solid #2b2f36;
+}
+
+.paper-input-box:focus-within {
+  background-color: #eef0f3;
+  border-color: #8f5b3a;
+}
+
+/* Print layout: hides UI chrome and prints every form sheet on its own exact A4 page */
+@page {
+  size: A4 portrait;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-container {
+    display: block !important;
+  }
+
+  .print-a4-sheet {
+    width: 210mm !important;
+    min-height: 297mm !important;
+    max-width: 210mm !important;
+    margin: 0 auto !important;
+    padding: 9mm 11mm !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .print-a4-sheet:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+}

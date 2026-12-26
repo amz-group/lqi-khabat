@@ -1,0 +1,1608 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  CheckSquare,
+  Download,
+  Eye,
+  EyeOff,
+  FileText,
+  Filter,
+  KeyRound,
+  Loader2,
+  Lock,
+  LogIn,
+  LogOut,
+  Mail,
+  Printer,
+  RefreshCw,
+  Search,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  registerAdminWithEmailPassword,
+  sendAdminEmailVerification,
+  sendAdminPasswordReset,
+  setOrUpdateAdminPassword,
+  signInAdminWithEmailPassword,
+  signInAdminWithGoogle,
+  signOutAdmin,
+} from '../lib/firebase';
+import {
+  deleteSubmissionWithAttachments,
+  fetchSubmissionAttachments,
+  fetchSubmissions,
+  updateSubmissionAdminFields,
+} from '../lib/submissionsApi';
+import { exportSheetElementsToPdf } from '../lib/pdfExport';
+import {
+  getFullName,
+  STATUS_LABELS,
+  type SubmissionAttachment,
+  type SubmissionRecord,
+  type SubmissionStatus,
+} from '../types/form';
+import { PaperFormSheet } from './PaperFormSheet';
+
+interface AdminDashboardProps {
+  user: User | null;
+  authReady: boolean;
+  isAdmin: boolean;
+  adminCheckLoading: boolean;
+}
+
+function formatDateKurdish(ts: SubmissionRecord['createdAt']): string {
+  if (!ts) return '—';
+  const date = typeof ts.toDate === 'function' ? ts.toDate() : new Date();
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}/${m}/${d}`;
+}
+
+function toIsoDate(ts: SubmissionRecord['createdAt']): string {
+  if (!ts || typeof ts.toDate !== 'function') return '';
+  const date = ts.toDate();
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+const STATUS_TEXT_COLORS: Record<SubmissionStatus, string> = {
+  new: 'text-[#A97250]',
+  reviewed: 'text-slate-700',
+  approved: 'text-emerald-700',
+  rejected: 'text-red-700',
+};
+
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({
+  user,
+  authReady,
+  isAdmin,
+  adminCheckLoading,
+}) => {
+  const [submissions, setSubmissions] = useState<SubmissionRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authInfoMessage, setAuthInfoMessage] = useState('');
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [signingIn, setSigningIn] = useState(false);
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [sendingReset, setSendingReset] = useState(false);
+  const [sendingVerify, setSendingVerify] = useState(false);
+
+  // Change / Set Password modal inside dashboard
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [updatingPassword, setUpdatingPassword] = useState(false);
+  const [passwordModalMsg, setPasswordModalMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
+
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [branchFilter, setBranchFilter] = useState('');
+  const [areaFilter, setAreaFilter] = useState('');
+  const [cityFilter, setCityFilter] = useState('');
+  const [genderFilter, setGenderFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [partyFilter, setPartyFilter] = useState('');
+  const [voterFilter, setVoterFilter] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+
+  // Selection
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  // Attachments map keyed by submissionId
+  const [attachmentsBySubId, setAttachmentsBySubId] = useState<
+    Record<string, SubmissionAttachment[]>
+  >({});
+
+  // Modal state
+  const [activeSubmission, setActiveSubmission] = useState<SubmissionRecord | null>(null);
+  const [modalLoadingAttachments, setModalLoadingAttachments] = useState(false);
+  const [editStatus, setEditStatus] = useState<SubmissionStatus>('new');
+  const [editSecretariat, setEditSecretariat] = useState('');
+  const [savingAdminEdit, setSavingAdminEdit] = useState(false);
+  const [saveNotice, setSaveNotice] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Print & PDF batch staging state
+  const [batchRenderList, setBatchRenderList] = useState<SubmissionRecord[]>([]);
+  const [busyAction, setBusyAction] = useState<string>('');
+  const [pdfProgress, setPdfProgress] = useState<{ current: number; total: number } | null>(null);
+  const pdfStageRef = useRef<HTMLDivElement>(null);
+
+  const loadData = useCallback(async () => {
+    if (!authReady || !user || !isAdmin) return;
+    setLoading(true);
+    setLoadError('');
+    try {
+      const rows = await fetchSubmissions(300);
+      setSubmissions(rows);
+    } catch (err) {
+      console.error(err);
+      setLoadError('نەتوانرا فۆرمەکان لە بنکەدراوە بهێنرێنەوە. تکایە دووبارە هەوڵ بدەوە.');
+    } finally {
+      setLoading(false);
+    }
+  }, [authReady, user, isAdmin]);
+
+  useEffect(() => {
+    if (authReady && user && isAdmin) {
+      void loadData();
+    }
+  }, [authReady, user, isAdmin, loadData]);
+
+  // Unique dropdown values
+  const branchOptions = useMemo(() => {
+    const set = new Set<string>();
+    submissions.forEach((s) => {
+      const val = (s.branch || s.headerBranch).trim();
+      if (val) set.add(val);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ku'));
+  }, [submissions]);
+
+  const areaOptions = useMemo(() => {
+    const set = new Set<string>();
+    submissions.forEach((s) => {
+      const val = (s.area || s.headerArea).trim();
+      if (val) set.add(val);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ku'));
+  }, [submissions]);
+
+  const cityOptions = useMemo(() => {
+    const set = new Set<string>();
+    submissions.forEach((s) => {
+      const val = s.city.trim();
+      if (val) set.add(val);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ku'));
+  }, [submissions]);
+
+  // Filtered submissions
+  const filteredSubmissions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return submissions.filter((sub) => {
+      if (q) {
+        const haystack = [
+          sub.firstName,
+          sub.fatherName,
+          sub.grandfatherName,
+          sub.greatGrandfatherName,
+          sub.mobileNumber,
+          sub.nationalIdNumber,
+          sub.branch,
+          sub.headerBranch,
+          sub.area,
+          sub.headerArea,
+          sub.city,
+          sub.district,
+          sub.universityInstitute,
+          sub.school,
+          sub.partyIdCode,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+
+      if (branchFilter && (sub.branch || sub.headerBranch).trim() !== branchFilter) return false;
+      if (areaFilter && (sub.area || sub.headerArea).trim() !== areaFilter) return false;
+      if (cityFilter && sub.city.trim() !== cityFilter) return false;
+      if (genderFilter && sub.gender !== genderFilter) return false;
+      if (statusFilter && sub.status !== statusFilter) return false;
+      if (partyFilter && sub.hasPartyBackground !== partyFilter) return false;
+      if (voterFilter && sub.hasVoterCard !== voterFilter) return false;
+
+      if (dateFrom || dateTo) {
+        const iso = toIsoDate(sub.createdAt);
+        if (!iso) return false;
+        if (dateFrom && iso < dateFrom) return false;
+        if (dateTo && iso > dateTo) return false;
+      }
+
+      return true;
+    });
+  }, [
+    submissions,
+    searchQuery,
+    branchFilter,
+    areaFilter,
+    cityFilter,
+    genderFilter,
+    statusFilter,
+    partyFilter,
+    voterFilter,
+    dateFrom,
+    dateTo,
+  ]);
+
+  const hasActiveFilters = Boolean(
+    searchQuery ||
+      branchFilter ||
+      areaFilter ||
+      cityFilter ||
+      genderFilter ||
+      statusFilter ||
+      partyFilter ||
+      voterFilter ||
+      dateFrom ||
+      dateTo
+  );
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setBranchFilter('');
+    setAreaFilter('');
+    setCityFilter('');
+    setGenderFilter('');
+    setStatusFilter('');
+    setPartyFilter('');
+    setVoterFilter('');
+    setDateFrom('');
+    setDateTo('');
+  };
+
+  // KPI metrics
+  const kpiCounts = useMemo(() => {
+    let newCount = 0;
+    let approvedCount = 0;
+    submissions.forEach((s) => {
+      if (s.status === 'new') newCount += 1;
+      if (s.status === 'approved') approvedCount += 1;
+    });
+    return {
+      total: submissions.length,
+      filtered: filteredSubmissions.length,
+      newCount,
+      approvedCount,
+    };
+  }, [submissions, filteredSubmissions.length]);
+
+  const targetBatchList = useMemo(() => {
+    if (selectedIds.size > 0) {
+      return filteredSubmissions.filter((s) => selectedIds.has(s.id));
+    }
+    return filteredSubmissions;
+  }, [filteredSubmissions, selectedIds]);
+
+  const allFilteredSelected =
+    filteredSubmissions.length > 0 &&
+    filteredSubmissions.every((s) => selectedIds.has(s.id));
+
+  const toggleSelectAll = () => {
+    if (allFilteredSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredSubmissions.map((s) => s.id)));
+    }
+  };
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const ensureAttachmentsLoaded = async (list: SubmissionRecord[]) => {
+    const updatedMap: Record<string, SubmissionAttachment[]> = { ...attachmentsBySubId };
+    for (const item of list) {
+      if (
+        (item.idPhotoCount > 0 || item.hasPersonalPhoto) &&
+        !updatedMap[item.id]
+      ) {
+        try {
+          const atts = await fetchSubmissionAttachments(item.id);
+          updatedMap[item.id] = atts;
+        } catch (err) {
+          console.error('Attachment load error for', item.id, err);
+          updatedMap[item.id] = [];
+        }
+      }
+    }
+    setAttachmentsBySubId(updatedMap);
+    return updatedMap;
+  };
+
+  const openPreviewModal = async (sub: SubmissionRecord) => {
+    setActiveSubmission(sub);
+    setEditStatus(sub.status);
+    setEditSecretariat(sub.secretariatOffice);
+    setSaveNotice('');
+    if ((sub.idPhotoCount > 0 || sub.hasPersonalPhoto) && !attachmentsBySubId[sub.id]) {
+      setModalLoadingAttachments(true);
+      try {
+        const atts = await fetchSubmissionAttachments(sub.id);
+        setAttachmentsBySubId((prev) => ({ ...prev, [sub.id]: atts }));
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setModalLoadingAttachments(false);
+      }
+    }
+  };
+
+  const handleSaveAdminEdits = async () => {
+    if (!activeSubmission) return;
+    setSavingAdminEdit(true);
+    setSaveNotice('');
+    try {
+      await updateSubmissionAdminFields(activeSubmission.id, {
+        status: editStatus,
+        secretariatOffice: editSecretariat,
+      });
+      setSubmissions((prev) =>
+        prev.map((s) =>
+          s.id === activeSubmission.id
+            ? { ...s, status: editStatus, secretariatOffice: editSecretariat.trim() }
+            : s
+        )
+      );
+      setActiveSubmission((prev) =>
+        prev
+          ? { ...prev, status: editStatus, secretariatOffice: editSecretariat.trim() }
+          : null
+      );
+      setSaveNotice('گۆڕانکارییەکان پاشەکەوت کران.');
+    } catch (err) {
+      console.error(err);
+      setSaveNotice('کێشەیەک لە پاشەکەوتکردندا ڕوویدا.');
+    } finally {
+      setSavingAdminEdit(false);
+    }
+  };
+
+  const handleDeleteSubmission = async (id: string) => {
+    setDeletingId(id);
+    try {
+      await deleteSubmissionWithAttachments(id);
+      setSubmissions((prev) => prev.filter((s) => s.id !== id));
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      if (activeSubmission?.id === id) {
+        setActiveSubmission(null);
+      }
+      setConfirmDeleteId(null);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handlePrintForms = async (items: SubmissionRecord[]) => {
+    if (items.length === 0) return;
+    setBusyAction('ئامادەکردنی فۆرمەکان بۆ پرینتکردن...');
+    try {
+      await ensureAttachmentsLoaded(items);
+      setBatchRenderList(items);
+      // Wait for React to commit the print DOM and images to decode
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      setBusyAction('');
+      window.print();
+    } catch (err) {
+      console.error(err);
+      setBusyAction('');
+    }
+  };
+
+  const handleExportPdf = async (items: SubmissionRecord[], customFilename?: string) => {
+    if (items.length === 0) return;
+    setBusyAction('ئامادەکردنی فایلەکانی PDF...');
+    setPdfProgress({ current: 0, total: items.length });
+    try {
+      await ensureAttachmentsLoaded(items);
+      setBatchRenderList(items);
+
+      // Give React and images time to mount inside the off-screen A4 staging container
+      await new Promise((resolve) => setTimeout(resolve, 400));
+
+      const stage = pdfStageRef.current;
+      if (!stage) return;
+      const sheetNodes = Array.from(
+        stage.querySelectorAll<HTMLElement>('[data-pdf-sheet="true"]')
+      );
+      if (sheetNodes.length === 0) return;
+
+      const today = new Date().toISOString().slice(0, 10);
+      const filename =
+        customFilename || `formi-andamgiri-${items.length}-forms-${today}.pdf`;
+
+      await exportSheetElementsToPdf(sheetNodes, filename, (current, total) => {
+        setPdfProgress({ current, total });
+      });
+    } catch (err) {
+      console.error('PDF export error:', err);
+    } finally {
+      setBusyAction('');
+      setPdfProgress(null);
+    }
+  };
+
+  const handleEmailPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthInfoMessage('');
+
+    if (!emailInput.trim() || !passwordInput) {
+      setAuthError('تکایە ئیمەیڵ و وشەی نهێنی (پاسۆرد) بنووسە.');
+      return;
+    }
+
+    if (authMode === 'register' && passwordInput.length < 6) {
+      setAuthError('وشەی نهێنی دەبێت لانیکەم ٦ پیت یان ژمارە بێت.');
+      return;
+    }
+
+    setSigningIn(true);
+    try {
+      if (authMode === 'register') {
+        await registerAdminWithEmailPassword(emailInput, passwordInput);
+      } else {
+        await signInAdminWithEmailPassword(emailInput, passwordInput);
+      }
+      setPasswordInput('');
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: string }).code)
+          : '';
+      if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        setAuthError(
+          'ئیمەیڵ یان وشەی نهێنی هەڵەیە. ئەگەر هێشتا پاسۆردت بۆ ئەم ئیمەیڵە دانەناوە یان لەبیرت چووەتەوە، کلیک لە «دانان/گۆڕینی پاسۆرد» بکە یان بە گووگڵ بچۆ ژوورەوە و پاسۆردێکی نوێ دابنێ.'
+        );
+      } else if (code === 'auth/email-already-in-use') {
+        setAuthError(
+          'ئەم ئیمەیڵە پێشتر تۆمار کراوە. بگەڕێوە بۆ تابی «چوونەژوورەوە» یان کلیک لە «دانان/گۆڕینی پاسۆرد» بکە.'
+        );
+      } else if (code === 'auth/weak-password') {
+        setAuthError('وشەی نهێنی لاوازە، تکایە لانیکەم ٦ پیت و ژمارە بنووسە.');
+      } else if (code === 'auth/invalid-email') {
+        setAuthError('شێوازی ئیمەیڵەکە دروست نییە.');
+      } else if (code === 'auth/operation-not-allowed') {
+        setAuthError(
+          'چوونەژوورەوە بە ئیمەیڵ و پاسۆرد لە Firebase Console چالاک نەکراوە. تکایە لە بەشی Authentication -> Sign-in method چالاکی بکە.'
+        );
+      } else if (code === 'auth/too-many-requests') {
+        setAuthError('هەوڵی زۆر دراوە، تکایە چەند خولەکێک چاوەڕوانبە و دووبارە هەوڵ بدەوە.');
+      } else {
+        setAuthError('چوونەژوورەوە سەرکەوتوو نەبوو. تکایە دووبارە هەوڵ بدەوە.');
+      }
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleGoogleFallbackSignIn = async () => {
+    setAuthError('');
+    setAuthInfoMessage('');
+    setSigningIn(true);
+    try {
+      await signInAdminWithGoogle();
+    } catch {
+      setAuthError('چوونەژوورەوە بە هەژماری گووگڵ سەرکەوتوو نەبوو.');
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleUpdatePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordModalMsg(null);
+    if (newPasswordInput.length < 6) {
+      setPasswordModalMsg({
+        type: 'err',
+        text: 'وشەی نهێنی نوێ دەبێت لانیکەم ٦ پیت یان ژمارە بێت.',
+      });
+      return;
+    }
+    if (newPasswordInput !== confirmPasswordInput) {
+      setPasswordModalMsg({
+        type: 'err',
+        text: 'وشەی نهێنی و دووبارەکردنەوەکەی یەک ناگرنەوە.',
+      });
+      return;
+    }
+    setUpdatingPassword(true);
+    try {
+      await setOrUpdateAdminPassword(newPasswordInput);
+      setNewPasswordInput('');
+      setConfirmPasswordInput('');
+      setPasswordModalMsg({
+        type: 'ok',
+        text: 'وشەی نهێنی بە سەرکەوتوویی دانرا/گۆڕدرا. لەمەودوا دەتوانیت بە ئیمەیڵ و ئەم پاسۆردە بچیتە ژوورەوە.',
+      });
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: string }).code)
+          : '';
+      if (code === 'auth/requires-recent-login') {
+        setPasswordModalMsg({
+          type: 'err',
+          text: 'بۆ گۆڕینی پاسۆرد تکایە سەرەتا بچۆ دەرەوە و دووبارە بچۆ ژوورەوە، یان لە شاشەی چوونەژوورەوە «گۆڕینی پاسۆرد» بەکاربهێنە.',
+        });
+      } else {
+        setPasswordModalMsg({
+          type: 'err',
+          text: 'نەتوانرا پاسۆردەکە بگۆڕدرێت. تکایە دووبارە هەوڵ بدەوە.',
+        });
+      }
+    } finally {
+      setUpdatingPassword(false);
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    setAuthError('');
+    setAuthInfoMessage('');
+    if (!emailInput.trim()) {
+      setAuthError('سەرەتا ئیمەیڵی ئەدمین لە خانەی سەرەوە بنووسە بۆ ناردنی بەستەری دانان/گۆڕینی پاسۆرد.');
+      return;
+    }
+    setSendingReset(true);
+    try {
+      await sendAdminPasswordReset(emailInput);
+      setAuthInfoMessage('بەستەری دانان/گۆڕینی وشەی نهێنی نێردرا بۆ ئیمەیڵەکەت (سندوقی Inbox و Spam بپشکنە).');
+    } catch {
+      setAuthError('نەتوانرا بەستەری گۆڕینی وشەی نهێنی بنێردرێت. دڵنیابە لە ڕاستی ئیمەیڵەکە.');
+    } finally {
+      setSendingReset(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    setSendingVerify(true);
+    setAuthInfoMessage('');
+    try {
+      await sendAdminEmailVerification();
+      setAuthInfoMessage('بەستەری پشتڕاستکردنەوەی ئیمەیڵ نێردرا. دوای کلیککردن لەسەری پەڕەکە نوێ بکەوە.');
+    } catch {
+      setAuthInfoMessage('نەتوانرا ئیمەیڵ بنێردرێت، تکایە دواتر هەوڵ بدەوە.');
+    } finally {
+      setSendingVerify(false);
+    }
+  };
+
+  // Auth loading state
+  if (!authReady || adminCheckLoading) {
+    return (
+      <div className="max-w-3xl mx-auto py-20 px-4 text-center">
+        <Loader2 className="w-7 h-7 animate-spin text-[#A97250] mx-auto mb-3" />
+        <p className="text-sm text-neutral-600">پشکنینی دەسەڵاتی ئەدمین...</p>
+      </div>
+    );
+  }
+
+  // Not signed in -> Admin Email & Password Sign-in Screen
+  if (!user) {
+    return (
+      <div className="max-w-md mx-auto py-14 px-4">
+        <form
+          onSubmit={handleEmailPasswordSubmit}
+          noValidate
+          className="bg-white border border-neutral-200 rounded-lg p-7 text-right space-y-5"
+        >
+          <div className="space-y-1.5">
+            <h1 className="text-xl font-bold text-neutral-900">چوونەژوورەوەی ئەدمین</h1>
+            <p className="text-sm text-neutral-600 leading-relaxed">
+              بۆ بینینی فۆرمە نێردراوەکان، فلتەرکردن، پرینتکردن و داگرتنی فایلەکانی PDF بە ئیمەیڵ و وشەی نهێنی ئەدمین بچۆ ژوورەوە.
+            </p>
+          </div>
+
+          {/* Mode Toggle: Sign In vs Create Password Account */}
+          <div className="grid grid-cols-2 gap-1 p-1 bg-neutral-100 rounded-md text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('login');
+                setAuthError('');
+                setAuthInfoMessage('');
+              }}
+              className={`py-1.5 rounded transition-colors cursor-pointer ${
+                authMode === 'login'
+                  ? 'bg-white text-neutral-900 shadow-xs'
+                  : 'text-neutral-600 hover:text-neutral-900'
+              }`}
+            >
+              چوونەژوورەوە
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('register');
+                setAuthError('');
+                setAuthInfoMessage('');
+              }}
+              className={`py-1.5 rounded transition-colors cursor-pointer ${
+                authMode === 'register'
+                  ? 'bg-white text-neutral-900 shadow-xs'
+                  : 'text-neutral-600 hover:text-neutral-900'
+              }`}
+            >
+              تۆمارکردنی هەژمار
+            </button>
+          </div>
+
+          <div className="space-y-3.5">
+            <div>
+              <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+                ئیمەیڵ
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-neutral-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="email"
+                  dir="ltr"
+                  autoComplete="email"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder="muhammadbarzan889@gmail.com"
+                  className="w-full pr-9 pl-3 py-2.5 text-sm text-left bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+                  required
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+                وشەی نهێنی (پاسۆرد)
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-neutral-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  dir="ltr"
+                  autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full pr-9 pl-10 py-2.5 text-sm text-left bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'شاردنەوەی پاسۆرد' : 'پیشاندانی پاسۆرد'}
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 p-1 text-neutral-500 hover:text-neutral-800 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {authError && (
+            <div className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2.5 leading-relaxed">
+              {authError}
+            </div>
+          )}
+
+          {authInfoMessage && (
+            <div className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2.5 leading-relaxed">
+              {authInfoMessage}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={signingIn}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-60 rounded-md transition-colors cursor-pointer"
+          >
+            {signingIn ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <LogIn className="w-4 h-4" />
+            )}
+            {authMode === 'register' ? 'دروستکردنی هەژمار' : 'چوونەژوورەوە'}
+          </button>
+
+          <div className="flex flex-col items-center gap-2.5 pt-2 border-t border-neutral-200">
+            <button
+              type="button"
+              onClick={() => void handlePasswordReset()}
+              disabled={sendingReset}
+              className="text-xs font-medium text-neutral-600 hover:text-[#A97250] transition-colors cursor-pointer"
+            >
+              {sendingReset ? 'دەنێردرێت...' : 'وشەی نهێنیت لەبیرچووە؟ دانان یان گۆڕینی پاسۆرد'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleGoogleFallbackSignIn()}
+              disabled={signingIn}
+              className="w-full py-2 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-md transition-colors cursor-pointer"
+            >
+              چوونەژوورەوەی خێرا بە گووگڵ (بۆ دانانی پاسۆردی نوێ)
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  // Signed in but email not verified yet
+  if (!user.emailVerified) {
+    return (
+      <div className="max-w-md mx-auto py-16 px-4">
+        <div className="bg-white border border-neutral-200 rounded-lg p-7 text-right space-y-4">
+          <h1 className="text-lg font-bold text-neutral-900">پشتڕاستکردنەوەی ئیمەیڵ پێویستە</h1>
+          <p className="text-sm text-neutral-600 leading-relaxed">
+            ئیمەیڵەکەت (<span className="font-semibold text-neutral-900" dir="ltr">{user.email}</span>) هێشتا پشتڕاست نەکراوەتەوە. بۆ کردنەوەی داشبۆردی ئەدمین بە شێوەی سەلامەت، تکایە سەرەتا ئیمەیڵەکەت پشتڕاست بکەوە.
+          </p>
+          {authInfoMessage && (
+            <div className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
+              {authInfoMessage}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleResendVerification()}
+              disabled={sendingVerify}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-50 rounded-md cursor-pointer"
+            >
+              {sendingVerify ? 'دەنێردرێت...' : 'ناردنی بەستەری پشتڕاستکردنەوە'}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-3.5 py-2 text-xs font-semibold text-neutral-800 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md cursor-pointer"
+            >
+              پشکنینەوە
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOutAdmin()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-md cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              چوونەدەرەوە
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Signed in but not admin
+  if (!isAdmin) {
+    return (
+      <div className="max-w-md mx-auto py-16 px-4">
+        <div className="bg-white border border-neutral-200 rounded-lg p-7 text-right space-y-4">
+          <h1 className="text-lg font-bold text-neutral-900">دەسەڵاتی ئەدمینت نییە</h1>
+          <p className="text-sm text-neutral-600 leading-relaxed">
+            ئەم هەژمارە (<span className="font-semibold text-neutral-900" dir="ltr">{user.email}</span>) مۆڵەتی چوونەناو داشبۆردی ئەدمینی نییە. تکایە بە هەژماری ئەدمین (<span className="font-medium" dir="ltr">{BOOTSTRAPPED_ADMIN_EMAIL}</span>) بچۆ ژوورەوە.
+          </p>
+          <button
+            type="button"
+            onClick={() => void signOutAdmin()}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-neutral-800 bg-neutral-100 hover:bg-neutral-200 rounded-md transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            چوونەدەرەوە و گۆڕینی هەژمار
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="no-print max-w-[1360px] mx-auto px-4 sm:px-6 py-6 space-y-5">
+        {/* Top Admin Title & Primary Batch Actions */}
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-neutral-900">
+              داشبۆردی بەڕێوەبردنی فۆرمەکانی ئەندامگیری
+            </h1>
+            <div className="mt-1 flex items-center gap-2 text-xs text-neutral-500">
+              <span>بەڕێوەبەر:</span>
+              <span dir="ltr" className="font-medium text-neutral-700">
+                {user.email}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">
+                {kpiCounts.filtered} لە کۆی {kpiCounts.total} فۆرم
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPasswordModalMsg(null);
+                setNewPasswordInput('');
+                setConfirmPasswordInput('');
+                setShowPasswordModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              گۆڕینی پاسۆرد
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              disabled={loading || Boolean(busyAction)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              نوێکردنەوە
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handlePrintForms(targetBatchList)}
+              disabled={targetBatchList.length === 0 || Boolean(busyAction)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-neutral-900 bg-white border border-neutral-300 hover:bg-neutral-50 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              {selectedIds.size > 0
+                ? `پرینتکردنی دیاریکراوەکان (${targetBatchList.length})`
+                : `پرینتکردنی هەمووی (${targetBatchList.length})`}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleExportPdf(targetBatchList)}
+              disabled={targetBatchList.length === 0 || Boolean(busyAction)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {busyAction ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              {selectedIds.size > 0
+                ? `داگرتنی دیاریکراوەکان بە PDF (${targetBatchList.length})`
+                : `هەموو فۆرمەکان بکە PDF (${targetBatchList.length})`}
+            </button>
+          </div>
+        </div>
+
+        {/* Active Export / Print Progress Banner */}
+        {busyAction && (
+          <div className="bg-white border border-neutral-300 rounded-md px-4 py-3 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5 text-sm font-medium text-neutral-800">
+              <Loader2 className="w-4 h-4 animate-spin text-[#A97250]" />
+              <span>{busyAction}</span>
+            </div>
+            {pdfProgress && pdfProgress.total > 0 && (
+              <span className="text-xs font-semibold text-neutral-600 tabular-nums">
+                فۆرمی {pdfProgress.current} لە {pdfProgress.total}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* 4-Column Flat KPI Strip (Single elevation, hairline divided) */}
+        <div className="bg-white border border-neutral-200 rounded-lg grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x lg:divide-x-reverse divide-neutral-200">
+          <div className="p-4 sm:p-5">
+            <div className="text-xs font-medium text-neutral-500">کۆی فۆرمە پڕکراوەکان</div>
+            <div className="mt-1.5 text-2xl font-bold text-neutral-900 tabular-nums">
+              {kpiCounts.total}
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5">
+            <div className="text-xs font-medium text-neutral-500">ئەنجامی فلتەرکردن</div>
+            <div className="mt-1.5 text-2xl font-bold text-[#A97250] tabular-nums">
+              {kpiCounts.filtered}
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5">
+            <div className="text-xs font-medium text-neutral-500">فۆرمی نوێ</div>
+            <div className="mt-1.5 text-2xl font-bold text-neutral-900 tabular-nums">
+              {kpiCounts.newCount}
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5">
+            <div className="text-xs font-medium text-neutral-500">پەسەندکراو</div>
+            <div className="mt-1.5 text-2xl font-bold text-emerald-700 tabular-nums">
+              {kpiCounts.approvedCount}
+            </div>
+          </div>
+        </div>
+
+        {/* Filter Bar */}
+        <div className="bg-white border border-neutral-200 rounded-lg p-4 space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+            {/* Search Input */}
+            <div className="md:col-span-4 relative">
+              <Search className="w-4 h-4 text-neutral-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="گەڕان بە ناو، مۆبایل، کارتی نیشتمانی، زانکۆ..."
+                className="w-full pr-9 pl-3 py-2 text-sm bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+              />
+            </div>
+
+            {/* Branch Filter */}
+            <div className="md:col-span-2">
+              <select
+                value={branchFilter}
+                onChange={(e) => setBranchFilter(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+              >
+                <option value="">هەموو لقەکان</option>
+                {branchOptions.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Area Filter */}
+            <div className="md:col-span-2">
+              <select
+                value={areaFilter}
+                onChange={(e) => setAreaFilter(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+              >
+                <option value="">هەموو ناوچەکان</option>
+                {areaOptions.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Status Filter */}
+            <div className="md:col-span-2">
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="w-full px-3 py-2 text-sm bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+              >
+                <option value="">هەموو دۆخەکان</option>
+                <option value="new">نوێ</option>
+                <option value="reviewed">پشکنراو</option>
+                <option value="approved">پەسەندکراو</option>
+                <option value="rejected">ڕەتکراوە</option>
+              </select>
+            </div>
+
+            {/* Toggle More Filters / Clear */}
+            <div className="md:col-span-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAdvancedFilters((v) => !v)}
+                className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold border rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  showAdvancedFilters
+                    ? 'bg-neutral-900 text-white border-neutral-900'
+                    : 'bg-white text-neutral-700 border-neutral-300 hover:bg-neutral-50'
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5" />
+                فلتەری زیاتر
+              </button>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  title="پاککردنەوەی فلتەرەکان"
+                  className="px-2.5 py-2 text-xs font-semibold text-red-700 bg-white border border-neutral-300 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {showAdvancedFilters && (
+            <div className="pt-3 border-t border-neutral-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-500 mb-1">
+                  شار
+                </label>
+                <select
+                  value={cityFilter}
+                  onChange={(e) => setCityFilter(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+                >
+                  <option value="">هەموو شارەکان</option>
+                  {cityOptions.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-500 mb-1">
+                  ڕەگەز
+                </label>
+                <select
+                  value={genderFilter}
+                  onChange={(e) => setGenderFilter(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+                >
+                  <option value="">هەمووی</option>
+                  <option value="نێر">نێر</option>
+                  <option value="مێ">مێ</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-500 mb-1">
+                  پاشخانەی حیزبی
+                </label>
+                <select
+                  value={partyFilter}
+                  onChange={(e) => setPartyFilter(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+                >
+                  <option value="">هەمووی</option>
+                  <option value="بەڵێ">بەڵێ</option>
+                  <option value="نەخێر">نەخێر</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-500 mb-1">
+                  کارتی دەنگدان
+                </label>
+                <select
+                  value={voterFilter}
+                  onChange={(e) => setVoterFilter(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+                >
+                  <option value="">هەمووی</option>
+                  <option value="بەڵێ">بەڵێ</option>
+                  <option value="نەخێر">نەخێر</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-500 mb-1">
+                  لە بەرواری
+                </label>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250] tabular-nums"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-neutral-500 mb-1">
+                  تا بەرواری
+                </label>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250] tabular-nums"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Data Table */}
+        <div className="bg-white border border-neutral-200 rounded-lg overflow-hidden">
+          {loadError ? (
+            <div className="p-10 text-center space-y-3">
+              <p className="text-sm font-medium text-red-700">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-md cursor-pointer"
+              >
+                هەوڵدانەوە
+              </button>
+            </div>
+          ) : loading ? (
+            <div className="divide-y divide-neutral-100">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="h-[46px] px-4 flex items-center gap-4 animate-pulse">
+                  <div className="w-4 h-4 bg-neutral-200 rounded" />
+                  <div className="w-40 h-3.5 bg-neutral-200 rounded" />
+                  <div className="w-28 h-3.5 bg-neutral-100 rounded" />
+                  <div className="w-28 h-3.5 bg-neutral-100 rounded" />
+                  <div className="flex-1" />
+                  <div className="w-20 h-3.5 bg-neutral-200 rounded" />
+                </div>
+              ))}
+            </div>
+          ) : filteredSubmissions.length === 0 ? (
+            <div className="p-14 text-center space-y-2.5">
+              <FileText className="w-8 h-8 text-neutral-300 mx-auto" />
+              <div className="text-sm font-semibold text-neutral-800">
+                {submissions.length === 0
+                  ? 'هێشتا هیچ فۆرمێک پڕ نەکراوەتەوە'
+                  : 'هیچ فۆرمێک لەگەڵ ئەم فلتەرانە نەگونجا'}
+              </div>
+              <p className="text-xs text-neutral-500">
+                {submissions.length === 0
+                  ? 'هەر کاتێک هاووڵاتییەک فۆرمی ئەندامگیری بنێرێت، لێرەدا دەردەکەوێت.'
+                  : 'فلتەرەکان بگۆڕە یان پاکیان بکەوە بۆ بینینی هەموو فۆرمەکان.'}
+              </p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="mt-2 px-3.5 py-1.5 text-xs font-semibold text-[#A97250] border border-[#A97250] rounded-md hover:bg-[#A97250]/5 cursor-pointer"
+                >
+                  لابردنی هەموو فلتەرەکان
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-right border-collapse">
+                <thead>
+                  <tr className="bg-neutral-50 border-b border-neutral-200 text-[11.5px] font-semibold text-neutral-600">
+                    <th className="py-3 px-3 w-10 text-center">
+                      <button
+                        type="button"
+                        onClick={toggleSelectAll}
+                        aria-label="دیاریکردنی هەمووی"
+                        className="text-neutral-600 hover:text-neutral-900 cursor-pointer align-middle"
+                      >
+                        {allFilteredSelected ? (
+                          <CheckSquare className="w-4 h-4 text-[#A97250]" />
+                        ) : (
+                          <Square className="w-4 h-4" />
+                        )}
+                      </button>
+                    </th>
+                    <th className="py-3 px-2 w-10 text-center">#</th>
+                    <th className="py-3 px-3">ناوی چواری</th>
+                    <th className="py-3 px-3">ژ.مۆبایل</th>
+                    <th className="py-3 px-3">لق / ناوچە</th>
+                    <th className="py-3 px-3">شار</th>
+                    <th className="py-3 px-3">ڕەگەز</th>
+                    <th className="py-3 px-3">بەروار</th>
+                    <th className="py-3 px-3">دۆخ</th>
+                    <th className="py-3 px-3 text-left">کردارەکان</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-100 text-[13px]">
+                  {filteredSubmissions.map((sub, index) => {
+                    const isChecked = selectedIds.has(sub.id);
+                    const branchText = sub.branch || sub.headerBranch;
+                    const areaText = sub.area || sub.headerArea;
+                    return (
+                      <tr
+                        key={sub.id}
+                        className={`transition-colors hover:bg-neutral-50 ${
+                          isChecked ? 'bg-[#A97250]/[0.05]' : ''
+                        }`}
+                      >
+                        <td className="py-2.5 px-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => toggleSelectRow(sub.id)}
+                            aria-label="دیاریکردنی فۆرم"
+                            className="text-neutral-500 hover:text-neutral-900 cursor-pointer align-middle"
+                          >
+                            {isChecked ? (
+                              <CheckSquare className="w-4 h-4 text-[#A97250]" />
+                            ) : (
+                              <Square className="w-4 h-4" />
+                            )}
+                          </button>
+                        </td>
+                        <td className="py-2.5 px-2 text-center text-xs text-neutral-500 tabular-nums">
+                          {index + 1}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-neutral-900 whitespace-nowrap">
+                          {getFullName(sub) || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-neutral-700 tabular-nums whitespace-nowrap" dir="ltr">
+                          {sub.mobileNumber || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-neutral-700 whitespace-nowrap">
+                          {branchText || areaText ? (
+                            <span>
+                              {branchText || '—'}
+                              {areaText ? ` / ${areaText}` : ''}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-neutral-700 whitespace-nowrap">
+                          {sub.city || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-neutral-700 whitespace-nowrap">
+                          {sub.gender || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-xs text-neutral-600 tabular-nums whitespace-nowrap">
+                          {formatDateKurdish(sub.createdAt)}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span
+                            className={`text-xs font-semibold ${STATUS_TEXT_COLORS[sub.status]}`}
+                          >
+                            {STATUS_LABELS[sub.status]}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-left whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void openPreviewModal(sub)}
+                              title="بینینی فۆرم"
+                              className="p-1.5 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded transition-colors cursor-pointer"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handlePrintForms([sub])}
+                              disabled={Boolean(busyAction)}
+                              title="پرینتکردنی فۆرم"
+                              className="p-1.5 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded transition-colors cursor-pointer"
+                            >
+                              <Printer className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleExportPdf(
+                                  [sub],
+                                  `form-${(sub.firstName || sub.id).replace(/\s+/g, '-')}.pdf`
+                                )
+                              }
+                              disabled={Boolean(busyAction)}
+                              title="داگرتنی PDF"
+                              className="p-1.5 text-[#A97250] hover:bg-[#A97250]/10 rounded transition-colors cursor-pointer"
+                            >
+                              <Download className="w-4 h-4" />
+                            </button>
+                            {confirmDeleteId === sub.id ? (
+                              <div className="inline-flex items-center gap-1 mr-1">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteSubmission(sub.id)}
+                                  disabled={deletingId === sub.id}
+                                  className="px-2 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded cursor-pointer"
+                                >
+                                  {deletingId === sub.id ? '...' : 'دڵنیام'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="px-2 py-1 text-[11px] font-medium text-neutral-600 hover:text-neutral-900 cursor-pointer"
+                                >
+                                  لابردن
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(sub.id)}
+                                title="سڕینەوە"
+                                className="p-1.5 text-neutral-500 hover:text-red-700 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Form Detail & Exact Paper Preview Modal */}
+      {activeSubmission && (
+        <div className="no-print fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+          <div className="bg-[#F4F5F7] border border-neutral-300 rounded-lg w-full max-w-[920px] max-h-[94vh] flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="bg-white border-b border-neutral-200 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-neutral-900">
+                  {getFullName(activeSubmission)}
+                </h2>
+                <div className="text-xs text-neutral-500 flex items-center gap-2 mt-0.5">
+                  <span className="tabular-nums">
+                    بەرواری ناردن: {formatDateKurdish(activeSubmission.createdAt)}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>دۆخ: {STATUS_LABELS[activeSubmission.status]}</span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handlePrintForms([activeSubmission])}
+                  disabled={Boolean(busyAction)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-neutral-800 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md cursor-pointer whitespace-nowrap"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  پرینتکردن
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleExportPdf(
+                      [activeSubmission],
+                      `form-${(activeSubmission.firstName || activeSubmission.id).replace(/\s+/g, '-')}.pdf`
+                    )
+                  }
+                  disabled={Boolean(busyAction)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-md cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  داگرتنی PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubmission(null)}
+                  aria-label="داخستن"
+                  className="p-1.5 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 rounded-md cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Admin Controls Strip inside Modal */}
+            <div className="bg-white border-b border-neutral-200 px-5 py-3 flex flex-wrap items-end gap-3">
+              <div className="min-w-[150px]">
+                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
+                  دۆخی پێداچوونەوە
+                </label>
+                <select
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value as SubmissionStatus)}
+                  className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:border-[#A97250]"
+                >
+                  <option value="new">نوێ</option>
+                  <option value="reviewed">پشکنراو</option>
+                  <option value="approved">پەسەندکراو</option>
+                  <option value="rejected">ڕەتکراوە</option>
+                </select>
+              </div>
+
+              <div className="flex-1 min-w-[200px]">
+                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
+                  تێبینی مەکتەبی سکرتاریەت (تایبەت بە ئەدمین)
+                </label>
+                <input
+                  type="text"
+                  value={editSecretariat}
+                  maxLength={140}
+                  onChange={(e) => setEditSecretariat(e.target.value)}
+                  placeholder="پڕکردنەوەی خانەی مەکتەبی سکرتاریەت..."
+                  className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleSaveAdminEdits()}
+                disabled={savingAdminEdit}
+                className="px-4 py-1.5 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {savingAdminEdit ? 'پاشەکەوت دەکرێت...' : 'پاشەکەوتکردن'}
+              </button>
+
+              {saveNotice && (
+                <span className="text-xs font-medium text-emerald-700">{saveNotice}</span>
+              )}
+            </div>
+
+            {/* Scrollable Exact Paper Sheet Preview */}
+            <div className="overflow-y-auto p-4 sm:p-6">
+              {modalLoadingAttachments && (
+                <div className="mb-3 text-center text-xs text-neutral-500 flex items-center justify-center gap-1.5">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  بارکردنی وێنە هاوپێچکراوەکان...
+                </div>
+              )}
+              <PaperFormSheet
+                data={{ ...activeSubmission, secretariatOffice: editSecretariat }}
+                mode="view"
+                idPhotos={(attachmentsBySubId[activeSubmission.id] || []).filter(
+                  (a) => a.kind === 'id_card'
+                )}
+                personalPhoto={
+                  (attachmentsBySubId[activeSubmission.id] || []).find(
+                    (a) => a.kind === 'personal_photo'
+                  ) || null
+                }
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Set / Change Admin Password Modal */}
+      {showPasswordModal && (
+        <div className="no-print fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-neutral-200 rounded-lg w-full max-w-md overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-[#A97250]" />
+                <h2 className="text-sm font-bold text-neutral-900">
+                  دانان یان گۆڕینی وشەی نهێنی ئەدمین
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPasswordModal(false)}
+                aria-label="داخستن"
+                className="p-1 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 rounded cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdatePasswordSubmit} className="p-5 space-y-4 text-right">
+              <p className="text-xs text-neutral-600 leading-relaxed">
+                وشەی نهێنی نوێ بۆ هەژماری (<span dir="ltr" className="font-semibold text-neutral-800">{user.email}</span>) دابنێ، تا لەمەودوا ڕاستەوخۆ بە ئیمەیڵ و پاسۆرد بچیتە ژوورەوە.
+              </p>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                    وشەی نهێنی نوێ
+                  </label>
+                  <input
+                    type="password"
+                    dir="ltr"
+                    autoComplete="new-password"
+                    value={newPasswordInput}
+                    onChange={(e) => setNewPasswordInput(e.target.value)}
+                    placeholder="لانیکەم ٦ پیت یان ژمارە"
+                    className="w-full px-3 py-2 text-sm text-left bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                    دووبارەکردنەوەی وشەی نهێنی نوێ
+                  </label>
+                  <input
+                    type="password"
+                    dir="ltr"
+                    autoComplete="new-password"
+                    value={confirmPasswordInput}
+                    onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full px-3 py-2 text-sm text-left bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
+                    required
+                  />
+                </div>
+              </div>
+
+              {passwordModalMsg && (
+                <div
+                  className={`text-xs font-medium rounded-md px-3 py-2.5 leading-relaxed border ${
+                    passwordModalMsg.type === 'ok'
+                      ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                      : 'text-red-700 bg-red-50 border-red-200'
+                  }`}
+                >
+                  {passwordModalMsg.text}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowPasswordModal(false)}
+                  className="px-3.5 py-2 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-md cursor-pointer"
+                >
+                  داخستن
+                </button>
+                <button
+                  type="submit"
+                  disabled={updatingPassword}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-60 rounded-md cursor-pointer"
+                >
+                  {updatingPassword && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  پاشەکەوتکردنی پاسۆرد
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Off-screen exact A4 staging container for multi-page PDF generation */}
+      <div
+        aria-hidden="true"
+        className="no-print fixed left-[-99999px] top-0 pointer-events-none"
+      >
+        <div ref={pdfStageRef}>
+          {batchRenderList.map((sub) => {
+            const atts = attachmentsBySubId[sub.id] || [];
+            return (
+              <div key={`pdf-${sub.id}`} data-pdf-sheet="true" className="bg-white">
+                <PaperFormSheet
+                  data={sub}
+                  mode="view"
+                  forcePaperLayout
+                  idPhotos={atts.filter((a) => a.kind === 'id_card')}
+                  personalPhoto={atts.find((a) => a.kind === 'personal_photo') || null}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Dedicated Print-Only Container: prints every selected/filtered form on its own crisp A4 sheet */}
+      <div className="hidden print-only-container">
+        {batchRenderList.map((sub) => {
+          const atts = attachmentsBySubId[sub.id] || [];
+          return (
+            <PaperFormSheet
+              key={`print-${sub.id}`}
+              data={sub}
+              mode="view"
+              forcePaperLayout
+              idPhotos={atts.filter((a) => a.kind === 'id_card')}
+              personalPhoto={atts.find((a) => a.kind === 'personal_photo') || null}
+            />
+          );
+        })}
+      </div>
+    </>
+  );
+};

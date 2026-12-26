@@ -1,0 +1,6 @@
+{
+  "name": "فۆرمی ئەندامگیری - یەکێتی قوتابیان و لاوان",
+  "description": "سیستەمی ئەلکترۆنی پڕکردنەوەی فۆرمی ئەندامگیری و داشبۆردی بەڕێوەبردن بە زمانی کوردی سۆرانی",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

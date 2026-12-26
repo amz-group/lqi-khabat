@@ -1,0 +1,202 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Reusable hardened primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedEmail() && request.auth.token.email == 'muhammadbarzan889@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedEmail() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function validStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Pillar 2: Strict Validation Blueprint for Submission (synced verbatim with firebase-blueprint.json)
+    function isValidSubmission(data) {
+      return data.keys().hasAll([
+        'headerBranch', 'headerArea', 'headerCommittee',
+        'firstName', 'fatherName', 'grandfatherName', 'greatGrandfatherName',
+        'nationalIdNumber', 'birthDate', 'mobileNumber', 'gender', 'maritalStatus', 'familyMembersCount',
+        'universityInstitute', 'college', 'department', 'stage', 'school',
+        'city', 'district', 'subdistrict', 'neighborhoodVillage',
+        'secretariatOffice', 'branch', 'area', 'representativeCommittee',
+        'hasPartyBackground', 'partyBackgroundDetails', 'hasVoterCard', 'partyIdCode',
+        'notes', 'idPhotoCount', 'hasPersonalPhoto', 'status', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'headerBranch', 'headerArea', 'headerCommittee',
+        'firstName', 'fatherName', 'grandfatherName', 'greatGrandfatherName',
+        'nationalIdNumber', 'birthDate', 'mobileNumber', 'gender', 'maritalStatus', 'familyMembersCount',
+        'universityInstitute', 'college', 'department', 'stage', 'school',
+        'city', 'district', 'subdistrict', 'neighborhoodVillage',
+        'secretariatOffice', 'branch', 'area', 'representativeCommittee',
+        'hasPartyBackground', 'partyBackgroundDetails', 'hasVoterCard', 'partyIdCode',
+        'notes', 'idPhotoCount', 'hasPersonalPhoto', 'status', 'createdAt', 'updatedAt'
+      ])
+      && validStr(data.headerBranch, 0, 120)
+      && validStr(data.headerArea, 0, 120)
+      && validStr(data.headerCommittee, 0, 160)
+      && validStr(data.firstName, 1, 80)
+      && validStr(data.fatherName, 1, 80)
+      && validStr(data.grandfatherName, 0, 80)
+      && validStr(data.greatGrandfatherName, 0, 80)
+      && validStr(data.nationalIdNumber, 0, 30)
+      && validStr(data.birthDate, 0, 30)
+      && validStr(data.mobileNumber, 1, 30)
+      && data.gender in ['', 'نێر', 'مێ']
+      && data.maritalStatus in ['', 'سەڵت', 'خێزاندار']
+      && validStr(data.familyMembersCount, 0, 20)
+      && validStr(data.universityInstitute, 0, 140)
+      && validStr(data.college, 0, 140)
+      && validStr(data.department, 0, 140)
+      && validStr(data.stage, 0, 60)
+      && validStr(data.school, 0, 140)
+      && validStr(data.city, 0, 100)
+      && validStr(data.district, 0, 100)
+      && validStr(data.subdistrict, 0, 100)
+      && validStr(data.neighborhoodVillage, 0, 120)
+      && validStr(data.secretariatOffice, 0, 140)
+      && validStr(data.branch, 0, 120)
+      && validStr(data.area, 0, 120)
+      && validStr(data.representativeCommittee, 0, 160)
+      && data.hasPartyBackground in ['', 'بەڵێ', 'نەخێر']
+      && validStr(data.partyBackgroundDetails, 0, 160)
+      && data.hasVoterCard in ['', 'بەڵێ', 'نەخێر']
+      && validStr(data.partyIdCode, 0, 80)
+      && validStr(data.notes, 0, 1000)
+      && data.idPhotoCount is number && data.idPhotoCount >= 0 && data.idPhotoCount <= 4
+      && data.hasPersonalPhoto is bool
+      && data.status in ['new', 'reviewed', 'approved', 'rejected']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function hasRequiredCreateFields(data) {
+      return data.status == 'new'
+        && data.secretariatOffice == ''
+        && data.createdAt == request.time
+        && data.updatedAt == request.time
+        && data.grandfatherName.size() >= 1
+        && data.greatGrandfatherName.size() >= 1
+        && data.nationalIdNumber.size() >= 1
+        && data.birthDate.size() >= 1
+        && data.gender in ['نێر', 'مێ']
+        && data.maritalStatus in ['سەڵت', 'خێزاندار']
+        && data.universityInstitute.size() >= 1
+        && data.college.size() >= 1
+        && data.department.size() >= 1
+        && data.stage.size() >= 1
+        && data.school.size() >= 1
+        && data.city.size() >= 1
+        && data.district.size() >= 1
+        && data.branch.size() >= 1
+        && data.area.size() >= 1
+        && data.hasVoterCard in ['بەڵێ', 'نەخێر']
+        && data.hasPartyBackground in ['بەڵێ', 'نەخێر']
+        && data.idPhotoCount >= 1
+        && (data.gender == 'مێ' || data.hasPersonalPhoto == true);
+    }
+
+    function isValidAttachment(data, submissionId) {
+      return data.keys().hasAll(['submissionId', 'kind', 'fileName', 'mimeType', 'dataUrl', 'createdAt'])
+        && data.keys().hasOnly(['submissionId', 'kind', 'fileName', 'mimeType', 'dataUrl', 'createdAt'])
+        && data.submissionId == submissionId
+        && data.kind in ['id_card', 'personal_photo']
+        && validStr(data.fileName, 1, 160)
+        && data.mimeType in ['image/jpeg', 'image/png', 'image/webp']
+        && validStr(data.dataUrl, 20, 450000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'role', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'addedBy', 'createdAt'])
+        && validStr(data.email, 3, 160)
+        && data.role == 'admin'
+        && validStr(data.addedBy, 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    // Collection: /submissions/{submissionId}
+    match /submissions/{submissionId} {
+      allow get: if isSignedIn() && isValidId(submissionId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+
+      // Public intake create: strict validation + mandatory fields + conditional personal photo for females
+      allow create: if isValidId(submissionId)
+        && isValidSubmission(incoming())
+        && hasRequiredCreateFields(incoming());
+
+      // Admin-only updates (status review, secretariat office note, or notes)
+      allow update: if isSignedIn()
+        && isValidId(submissionId)
+        && isValidSubmission(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'secretariatOffice', 'notes', 'updatedAt'])
+        && isAdmin();
+
+      allow delete: if isSignedIn() && isValidId(submissionId) && isAdmin();
+
+      // Subcollection: /submissions/{submissionId}/attachments/{attachmentId}
+      match /attachments/{attachmentId} {
+        allow get: if isSignedIn() && isValidId(submissionId) && isValidId(attachmentId) && isAdmin();
+        allow list: if isSignedIn() && isAdmin();
+
+        // Attachment can only be created right after its parent submission is created (within 5-minute window)
+        allow create: if isValidId(submissionId)
+          && isValidId(attachmentId)
+          && isValidAttachment(incoming(), submissionId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/submissions/$(submissionId))
+          && get(/databases/$(database)/documents/submissions/$(submissionId)).data.createdAt >= request.time - duration.value(5, 'm');
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(submissionId) && isValidId(attachmentId) && isAdmin();
+      }
+    }
+
+    // Collection: /admins/{adminId}
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && ((isVerifiedEmail() && request.auth.uid == adminId) || isAdmin());
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(adminId)
+        && isValidAdminUser(incoming())
+        && incoming().addedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(adminId) && adminId != request.auth.uid && isAdmin();
+    }
+  }
+}
