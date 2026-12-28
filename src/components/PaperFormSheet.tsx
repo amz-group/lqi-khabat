@@ -615,13 +615,16 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             {isEdit ? (
               <input
                 type="text"
-                value={data.city}
-                maxLength={FIELD_MAX_LENGTHS.city}
-                onChange={(e) => handleField('city', e.target.value)}
-                className={inputBaseClass}
+                value="هەولێر"
+                readOnly
+                tabIndex={-1}
+                aria-readonly="true"
+                className={`${inputBaseClass} text-center font-bold pointer-events-none select-none`}
               />
             ) : (
-              <div className={inputBaseClass}>{data.city}</div>
+              <div className={`${inputBaseClass} justify-center text-center font-bold`}>
+                {data.city || 'هەولێر'}
+              </div>
             )}
           </div>
         </div>
@@ -632,13 +635,16 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             {isEdit ? (
               <input
                 type="text"
-                value={data.district}
-                maxLength={FIELD_MAX_LENGTHS.district}
-                onChange={(e) => handleField('district', e.target.value)}
-                className={inputBaseClass}
+                value="خەبات"
+                readOnly
+                tabIndex={-1}
+                aria-readonly="true"
+                className={`${inputBaseClass} text-center font-bold pointer-events-none select-none`}
               />
             ) : (
-              <div className={inputBaseClass}>{data.district}</div>
+              <div className={`${inputBaseClass} justify-center text-center font-bold`}>
+                {data.district || 'خەبات'}
+              </div>
             )}
           </div>
         </div>
@@ -712,14 +718,16 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
               {isEdit ? (
                 <input
                   type="text"
-                  value={data.branch}
-                  maxLength={FIELD_MAX_LENGTHS.branch}
-                  onChange={(e) => handleField('branch', e.target.value)}
-                  placeholder="ناوی لق بنووسە"
-                  className={`${inputBaseClass} text-center`}
+                  value="دەوروبەری هەولێر"
+                  readOnly
+                  tabIndex={-1}
+                  aria-readonly="true"
+                  className={`${inputBaseClass} text-center font-bold pointer-events-none select-none`}
                 />
               ) : (
-                <div className={`${inputBaseClass} justify-center text-center`}>{data.branch}</div>
+                <div className={`${inputBaseClass} justify-center text-center font-bold`}>
+                  {data.branch || 'دەوروبەری هەولێر'}
+                </div>
               )}
             </div>
           </div>
@@ -733,14 +741,16 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
               {isEdit ? (
                 <input
                   type="text"
-                  value={data.area}
-                  maxLength={FIELD_MAX_LENGTHS.area}
-                  onChange={(e) => handleField('area', e.target.value)}
-                  placeholder="ناوی ناوچە"
-                  className={`${inputBaseClass} text-center`}
+                  value="خەبات"
+                  readOnly
+                  tabIndex={-1}
+                  aria-readonly="true"
+                  className={`${inputBaseClass} text-center font-bold pointer-events-none select-none`}
                 />
               ) : (
-                <div className={`${inputBaseClass} justify-center text-center`}>{data.area}</div>
+                <div className={`${inputBaseClass} justify-center text-center font-bold`}>
+                  {data.area || 'خەبات'}
+                </div>
               )}
             </div>
           </div>

@@ -124,13 +124,13 @@ export const EMPTY_FORM_DATA: MembershipFormData = {
   department: '',
   stage: '',
   school: '',
-  city: '',
-  district: '',
+  city: 'هەولێر',
+  district: 'خەبات',
   subdistrict: '',
   neighborhoodVillage: '',
   secretariatOffice: '',
-  branch: '',
-  area: '',
+  branch: 'دەوروبەری هەولێر',
+  area: 'خەبات',
   representativeCommittee: '',
   hasPartyBackground: '',
   partyBackgroundDetails: '',
@@ -161,9 +161,9 @@ export function sanitizeFormData(raw: MembershipFormData): MembershipFormData {
   const hasVoterCard: YesNoOption =
     raw.hasVoterCard === 'بەڵێ' || raw.hasVoterCard === 'نەخێر' ? raw.hasVoterCard : '';
 
-  const branchVal = clip(raw.branch, FIELD_MAX_LENGTHS.branch);
+  const branchVal = 'دەوروبەری هەولێر';
   const headerBranchVal = 'دەوروبەری هەولێر';
-  const areaVal = clip(raw.area, FIELD_MAX_LENGTHS.area);
+  const areaVal = 'خەبات';
   const headerAreaVal = 'خەبات';
   const committeeVal = clip(
     raw.representativeCommittee || raw.headerCommittee,
@@ -193,8 +193,8 @@ export function sanitizeFormData(raw: MembershipFormData): MembershipFormData {
     department: clip(raw.department, FIELD_MAX_LENGTHS.department),
     stage: clip(raw.stage, FIELD_MAX_LENGTHS.stage),
     school: clip(raw.school, FIELD_MAX_LENGTHS.school),
-    city: clip(raw.city, FIELD_MAX_LENGTHS.city),
-    district: clip(raw.district, FIELD_MAX_LENGTHS.district),
+    city: 'هەولێر',
+    district: 'خەبات',
     subdistrict: clip(raw.subdistrict, FIELD_MAX_LENGTHS.subdistrict),
     neighborhoodVillage: clip(raw.neighborhoodVillage, FIELD_MAX_LENGTHS.neighborhoodVillage),
     secretariatOffice: clip(raw.secretariatOffice, FIELD_MAX_LENGTHS.secretariatOffice),
