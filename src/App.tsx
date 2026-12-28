@@ -61,8 +61,8 @@ function AppContent() {
   const [photoErrors, setPhotoErrors] = useState<PhotoValidationErrors>({});
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [checkingMobile, setCheckingMobile] = useState(false);
-  const [duplicateMobileDetected, setDuplicateMobileDetected] = useState(false);
+  const [mobileStatus, setMobileStatus] = useState<'idle' | 'checking' | 'available' | 'duplicate'>('idle');
+  const duplicateMobileDetected = mobileStatus === 'duplicate';
   const [submittedRecord, setSubmittedRecord] = useState<{
     id: string;
     data: MembershipFormData;
@@ -130,31 +130,38 @@ function AppContent() {
     const isCompleteMobile =
       cleanDigits.length === 11 || (cleanDigits.length === 10 && cleanDigits.startsWith('7'));
     if (!isCompleteMobile) {
-      setDuplicateMobileDetected(false);
-      setCheckingMobile(false);
+      setMobileStatus('idle');
       return;
     }
 
     let cancelled = false;
-    setCheckingMobile(true);
+    setMobileStatus('checking');
     const timer = window.setTimeout(async () => {
       try {
         const exists = await checkMobileAlreadyRegistered(cleanDigits);
         if (cancelled) return;
-        setDuplicateMobileDetected(exists);
         if (exists) {
+          setMobileStatus('duplicate');
           setFieldErrors((prev) => ({
             ...prev,
             mobileNumber:
-              'ئەم ژمارە مۆبایلە پێشتر تۆمار کراوە؛ ناکرێت هەمان ژمارە مۆبایل دووبارە بەکاربهێنرێتەوە.',
+              'ئەم ژمارە مۆبایلە پێشتر فۆرمی پێ پڕکراوەتەوە؛ ناکرێت هەمان ژمارە مۆبایل دووبارە بەکاربهێنرێتەوە.',
           }));
+        } else {
+          setMobileStatus('available');
+          setFieldErrors((prev) => {
+            if (!prev.mobileNumber) return prev;
+            const next = { ...prev };
+            delete next.mobileNumber;
+            return next;
+          });
         }
-      } finally {
+      } catch {
         if (!cancelled) {
-          setCheckingMobile(false);
+          setMobileStatus('idle');
         }
       }
-    }, 300);
+    }, 150);
 
     return () => {
       cancelled = true;
@@ -169,7 +176,7 @@ function AppContent() {
     setFieldErrors({});
     setPhotoErrors({});
     setSubmitError('');
-    setDuplicateMobileDetected(false);
+    setMobileStatus('idle');
   };
 
   const handleSafePrint = async () => {
@@ -258,6 +265,11 @@ function AppContent() {
 
     setSubmitting(true);
     try {
+      // Fresh authoritative duplicate check right before submission (prevents fast-submit race)
+      const alreadyUsed = await checkMobileAlreadyRegistered(cleanMobile);
+      if (alreadyUsed) {
+        throw new DuplicateMobileError();
+      }
       const submissionId = await submitMembershipForm(formData, idPhotos, personalPhoto);
       setSubmittedRecord({
         id: submissionId,
@@ -269,7 +281,7 @@ function AppContent() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       if (err instanceof DuplicateMobileError) {
-        setDuplicateMobileDetected(true);
+        setMobileStatus('duplicate');
         setFieldErrors({ mobileNumber: err.message });
         setSubmitError(err.message);
         setTimeout(() => {
@@ -482,13 +494,17 @@ function AppContent() {
                   }}
                   errors={fieldErrors}
                   photoErrors={photoErrors}
-                  checkingMobile={checkingMobile}
+                  mobileStatus={mobileStatus}
                 />
 
                 {/* Validation & Submit Controls Bar (mobile-optimized touch buttons, hidden on print) */}
                 <div className="no-print bg-white border border-neutral-200 rounded-lg p-4 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
                   <div className="text-right">
-                    {submitError ? (
+                    {duplicateMobileDetected ? (
+                      <p className="text-xs sm:text-xs font-bold text-red-700 leading-relaxed">
+                        ئەم ژمارە مۆبایلە پێشتر فۆرمی پێ پڕکراوەتەوە؛ تکایە ژمارە مۆبایلێکی تر بنووسە.
+                      </p>
+                    ) : submitError ? (
                       <p className="text-xs sm:text-xs font-semibold text-red-700 leading-relaxed">
                         {submitError}
                       </p>
@@ -512,15 +528,21 @@ function AppContent() {
 
                     <button
                       type="submit"
-                      disabled={submitting}
-                      className="inline-flex items-center justify-center gap-2 px-6 py-3.5 sm:py-2.5 text-base sm:text-sm font-bold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-60 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                      disabled={submitting || duplicateMobileDetected || mobileStatus === 'checking'}
+                      className="inline-flex items-center justify-center gap-2 px-6 py-3.5 sm:py-2.5 text-base sm:text-sm font-bold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-50 disabled:cursor-not-allowed rounded-md transition-colors cursor-pointer whitespace-nowrap"
                     >
-                      {submitting ? (
+                      {submitting || mobileStatus === 'checking' ? (
                         <Loader2 className="w-5 h-5 sm:w-4 sm:h-4 animate-spin" />
                       ) : (
                         <Send className="w-5 h-5 sm:w-4 sm:h-4" />
                       )}
-                      {submitting ? 'فۆرم دەنێردرێت...' : 'ناردنی فۆرم'}
+                      {submitting
+                        ? 'فۆرم دەنێردرێت...'
+                        : duplicateMobileDetected
+                          ? 'ژمارە مۆبایل دووبارەیە'
+                          : mobileStatus === 'checking'
+                            ? 'پشکنینی ژمارە...'
+                            : 'ناردنی فۆرم'}
                     </button>
                   </div>
                 </div>

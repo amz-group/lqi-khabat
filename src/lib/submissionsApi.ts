@@ -42,8 +42,52 @@ export class DuplicateMobileError extends Error {
   }
 }
 
+const SESSION_LOCKS_KEY = 'ksy_session_phone_locks_v1';
+const sessionFallbackLocks = new Set<string>();
+
+function readSessionLocks(): Set<string> {
+  try {
+    if (typeof sessionStorage === 'undefined') return sessionFallbackLocks;
+    const raw = sessionStorage.getItem(SESSION_LOCKS_KEY);
+    if (!raw) return sessionFallbackLocks;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      for (const h of parsed) {
+        if (typeof h === 'string' && h.length === 64) sessionFallbackLocks.add(h);
+      }
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+  return sessionFallbackLocks;
+}
+
+function addSessionLock(mobileHash: string): void {
+  const set = readSessionLocks();
+  set.add(mobileHash);
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(SESSION_LOCKS_KEY, JSON.stringify(Array.from(set).slice(-200)));
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
+function removeSessionLock(mobileHash: string): void {
+  const set = readSessionLocks();
+  set.delete(mobileHash);
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(SESSION_LOCKS_KEY, JSON.stringify(Array.from(set)));
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
 function generateSafeId(prefix: string): string {
-  const rand = Math.random().toString(36).slice(2, 10);
+  const rand = Math.random().toString(36).slice(2, 10).padEnd(8, '0');
   return `${prefix}_${Date.now()}_${rand}`;
 }
 
@@ -107,19 +151,26 @@ function parseTimestamp(value: unknown): Timestamp | null {
 }
 
 async function checkMobileLockedInFallback(mobileHash: string): Promise<boolean> {
-  try {
-    const res = await fetch('/api/submissions/check-mobile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mobileHash }),
-    });
-    if (!res.ok) return false;
-    const data = (await res.json()) as { exists?: boolean };
-    return Boolean(data.exists);
-  } catch {
-    // Non-fatal: primary Firestore phone lock still enforces uniqueness
-    return false;
+  if (readSessionLocks().has(mobileHash)) {
+    return true;
   }
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch('/api/submissions/check-mobile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ mobileHash }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { exists?: boolean };
+        return Boolean(data.exists);
+      }
+    } catch {
+      // Retry once in case database was waking from scale-to-zero
+    }
+  }
+  return false;
 }
 
 export async function checkMobileAlreadyRegistered(rawMobile: string): Promise<boolean> {
@@ -129,16 +180,23 @@ export async function checkMobileAlreadyRegistered(rawMobile: string): Promise<b
   return checkMobileLockedInFallback(mobileHash);
 }
 
-async function mirrorPhoneLockToSql(mobileHash: string, submissionId: string): Promise<void> {
-  try {
-    await fetch('/api/submissions/register-lock', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mobileHash, submissionId }),
-    });
-  } catch {
-    // Non-fatal: Firestore phoneLocks already enforces uniqueness even if SQL mirror is unreachable
+async function mirrorPhoneLockToSql(mobileHash: string, submissionId: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch('/api/submissions/register-lock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ mobileHash, submissionId }),
+      });
+      if (res.ok) {
+        return true;
+      }
+    } catch {
+      // Retry once on transient network hiccup
+    }
   }
+  return false;
 }
 
 async function submitToCloudSqlFallback(
@@ -222,17 +280,23 @@ export async function submitMembershipForm(
     await batch.commit();
   } catch (error) {
     if (isPermissionDeniedError(error)) {
+      // Sync this confirmed Firestore duplicate lock into Cloud SQL so live checks catch it immediately
+      addSessionLock(mobileHash);
+      await mirrorPhoneLockToSql(mobileHash, submissionId);
       throw new DuplicateMobileError();
     }
     if (isFirestoreCapacityOrFailoverError(error)) {
-      return submitToCloudSqlFallback(submissionId, sanitized, mobileHash, allAttachments);
+      const sqlId = await submitToCloudSqlFallback(
+        submissionId,
+        sanitized,
+        mobileHash,
+        allAttachments
+      );
+      addSessionLock(mobileHash);
+      return sqlId;
     }
     handleFirestoreError(error, OperationType.CREATE, submissionPath);
   }
-
-  // Immediately mirror the claimed SHA-256 phone lock into Cloud SQL so any subsequent user
-  // typing the same mobile number is blocked live on the spot without waiting for an admin sync.
-  void mirrorPhoneLockToSql(mobileHash, submissionId);
 
   // Step 3: Upload compressed attachments to Firestore; if storage runs out mid-upload,
   // atomically save the complete form + all photos in Cloud SQL so zero data is lost.
@@ -253,11 +317,23 @@ export async function submitMembershipForm(
       });
     } catch (error) {
       if (isFirestoreCapacityOrFailoverError(error)) {
-        return submitToCloudSqlFallback(submissionId, sanitized, mobileHash, allAttachments);
+        const sqlId = await submitToCloudSqlFallback(
+          submissionId,
+          sanitized,
+          mobileHash,
+          allAttachments
+        );
+        addSessionLock(mobileHash);
+        return sqlId;
       }
       handleFirestoreError(error, OperationType.CREATE, attPath);
     }
   }
+
+  // Record global lock in Cloud SQL BEFORE returning so ANY other device worldwide
+  // immediately sees this mobile number as already registered and blocked.
+  addSessionLock(mobileHash);
+  await mirrorPhoneLockToSql(mobileHash, submissionId);
 
   return submissionId;
 }
@@ -566,8 +642,9 @@ export async function deleteSubmissionWithAttachments(
     handleFirestoreError(error, OperationType.DELETE, attPath);
   }
 
-  // Release the phone lock in both Firestore and Cloud SQL so a deleted submission's number can be reused
+  // Release the phone lock in Firestore, Cloud SQL, and session cache so a deleted submission's number can be reused
   if (lockHash) {
+    removeSessionLock(lockHash);
     try {
       await deleteDoc(doc(db, PHONE_LOCKS_COLLECTION, lockHash));
     } catch {

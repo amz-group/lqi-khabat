@@ -32,13 +32,13 @@ async function startServer() {
     next();
   });
 
-  // Lightweight per-IP sliding-window rate limiter for lock mirroring (max 15 per 15 min)
+  // Lightweight per-IP sliding-window rate limiter for lock mirroring (max 120 per 15 min for shared Wi-Fi)
   const lockRegisterHits = new Map<string, number[]>();
   const isLockMirrorRateLimited = (ip: string): boolean => {
     const now = Date.now();
     const windowMs = 15 * 60 * 1000;
     const prev = (lockRegisterHits.get(ip) ?? []).filter((ts) => now - ts < windowMs);
-    if (prev.length >= 15) {
+    if (prev.length >= 120) {
       lockRegisterHits.set(ip, prev);
       return true;
     }

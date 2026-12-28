@@ -84,12 +84,19 @@ export async function isMobileHashLockedInSql(mobileHash: string): Promise<boole
   }
 
   try {
-    const rows = await db
+    const lockRows = await db
       .select({ mobileHash: phoneLocks.mobileHash })
       .from(phoneLocks)
       .where(eq(phoneLocks.mobileHash, cleanHash))
       .limit(1);
-    return rows.length > 0;
+    if (lockRows.length > 0) return true;
+
+    const subRows = await db
+      .select({ id: submissions.id })
+      .from(submissions)
+      .where(eq(submissions.mobileHash, cleanHash))
+      .limit(1);
+    return subRows.length > 0;
   } catch (error) {
     console.error('Database phone lock check failed:', error);
     throw new Error('Database query failed. Please try again later.', { cause: error });
@@ -255,12 +262,24 @@ export async function createFallbackSubmission(
   try {
     await db.transaction(async (tx) => {
       // Atomic write-once phone lock claim inside PostgreSQL transaction
-      await tx.insert(phoneLocks).values({
-        mobileHash: validated.mobileHash,
-        submissionId: validated.id,
-        source: 'cloudsql',
-        createdAt: now,
-      });
+      const existingLock = await tx
+        .select({ submissionId: phoneLocks.submissionId })
+        .from(phoneLocks)
+        .where(eq(phoneLocks.mobileHash, validated.mobileHash))
+        .limit(1);
+
+      if (existingLock.length > 0 && existingLock[0].submissionId !== validated.id) {
+        throw new DuplicateMobileSqlError();
+      }
+
+      if (existingLock.length === 0) {
+        await tx.insert(phoneLocks).values({
+          mobileHash: validated.mobileHash,
+          submissionId: validated.id,
+          source: 'cloudsql',
+          createdAt: now,
+        });
+      }
 
       await tx.insert(submissions).values({
         id: validated.id,
@@ -472,7 +491,7 @@ export async function registerFirestorePhoneLockInSql(
   if (!SHA256_HEX_REGEX.test(cleanHash)) {
     throw new ValidationSqlError('Invalid mobile hash');
   }
-  if (!/^sub_\d{13}_[a-z0-9]{6,10}$/.test(cleanId)) {
+  if (!SAFE_ID_REGEX.test(cleanId)) {
     throw new ValidationSqlError('Invalid submission ID');
   }
   try {

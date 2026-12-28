@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Camera, Upload, X } from 'lucide-react';
+import { AlertTriangle, Camera, CheckCircle2, Upload, X } from 'lucide-react';
 import {
   FIELD_MAX_LENGTHS,
   type LocalAttachmentDraft,
@@ -27,7 +27,7 @@ export interface PaperFormSheetProps {
   onSetPersonalPhoto?: (photo: LocalAttachmentDraft | null) => void;
   errors?: Partial<Record<keyof MembershipFormData, string>>;
   photoErrors?: PhotoValidationErrors;
-  checkingMobile?: boolean;
+  mobileStatus?: 'idle' | 'checking' | 'available' | 'duplicate';
   forcePaperLayout?: boolean;
   sheetRef?: React.Ref<HTMLDivElement>;
 }
@@ -53,7 +53,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
   onSetPersonalPhoto,
   errors = {},
   photoErrors = {},
-  checkingMobile = false,
+  mobileStatus = 'idle',
   forcePaperLayout = false,
   sheetRef,
 }) => {
@@ -418,15 +418,28 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                 )}
               </div>
             </div>
-            {isEdit && checkingMobile && !errors.mobileNumber && (
+            {isEdit && mobileStatus === 'checking' && !errors.mobileNumber && (
               <p className="no-print mt-1 text-[11px] font-medium text-neutral-500 leading-snug">
                 پشکنینی ژمارەی مۆبایل...
               </p>
             )}
-            {isEdit && errors.mobileNumber && (
-              <p className="no-print mt-1 text-[11px] font-semibold text-red-700 leading-snug">
-                {errors.mobileNumber}
+            {isEdit && mobileStatus === 'available' && !errors.mobileNumber && (
+              <p className="no-print mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 leading-snug">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>ئەم ژمارە مۆبایلە بەردەستە بۆ تۆمارکردن</span>
               </p>
+            )}
+            {isEdit && (mobileStatus === 'duplicate' || errors.mobileNumber) && (
+              <div
+                role="alert"
+                className="no-print mt-1.5 flex items-start gap-1.5 rounded-md border border-red-300 bg-red-50 px-2.5 py-1.5 text-[11.5px] font-bold text-red-700 leading-snug"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-red-600" />
+                <span>
+                  {errors.mobileNumber ||
+                    'ئەم ژمارە مۆبایلە پێشتر فۆرمی پێ پڕکراوەتەوە؛ ناکرێت هەمان ژمارە مۆبایل دووبارە بەکاربهێنرێتەوە.'}
+                </span>
+              </div>
             )}
           </div>
 
