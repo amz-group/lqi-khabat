@@ -10,9 +10,15 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { authFetch, db, handleFirestoreError, OperationType } from './firebase';
-import { hashMobileNumber, normalizeMobileNumber, sanitizeMobileInput } from './phoneUtils';
+import {
+  hashMobileNumber,
+  normalizeMobileNumber,
+  sanitizeMobileInput,
+  sanitizeNationalIdInput,
+} from './phoneUtils';
 import {
   sanitizeFormData,
   type LocalAttachmentDraft,
@@ -123,6 +129,18 @@ export async function checkMobileAlreadyRegistered(rawMobile: string): Promise<b
   return checkMobileLockedInFallback(mobileHash);
 }
 
+async function mirrorPhoneLockToSql(mobileHash: string, submissionId: string): Promise<void> {
+  try {
+    await fetch('/api/submissions/register-lock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mobileHash, submissionId }),
+    });
+  } catch {
+    // Non-fatal: Firestore phoneLocks already enforces uniqueness even if SQL mirror is unreachable
+  }
+}
+
 async function submitToCloudSqlFallback(
   submissionId: string,
   sanitized: MembershipFormData,
@@ -159,8 +177,9 @@ export async function submitMembershipForm(
   personalPhoto: LocalAttachmentDraft | null
 ): Promise<string> {
   const sanitized = sanitizeFormData(rawData);
-  // Enforce clean digits-only mobile number capped at 11 digits
+  // Enforce clean digits-only mobile number (max 11 digits) and exact 12-digit National ID
   sanitized.mobileNumber = sanitizeMobileInput(sanitized.mobileNumber);
+  sanitized.nationalIdNumber = sanitizeNationalIdInput(sanitized.nationalIdNumber);
   // Public submissions must leave secretariatOffice empty per paper instructions & security rules
   sanitized.secretariatOffice = '';
 
@@ -178,14 +197,29 @@ export async function submitMembershipForm(
     throw new DuplicateMobileError();
   }
 
-  // Step 1: Primary write to Firebase Firestore (unchanged behavior until Firestore reaches capacity)
-  const phoneLockPath = `${PHONE_LOCKS_COLLECTION}/${mobileHash}`;
+  // Step 1 & 2 (Atomic): Claim phoneLocks/{mobileHash} AND create submissions/{submissionId} together.
+  // If the mobile number was already registered, the entire batch fails atomically with permission-denied,
+  // and if any validation fails, no orphan phone lock is left behind.
   const phoneLockRef = doc(db, PHONE_LOCKS_COLLECTION, mobileHash);
+  const submissionPath = `${SUBMISSIONS_COLLECTION}/${submissionId}`;
+  const submissionRef = doc(db, SUBMISSIONS_COLLECTION, submissionId);
+  const batch = writeBatch(db);
+  batch.set(phoneLockRef, {
+    submissionId,
+    createdAt: serverTimestamp(),
+  });
+  batch.set(submissionRef, {
+    ...sanitized,
+    mobileHash,
+    idPhotoCount: boundedIdPhotos.length,
+    hasPersonalPhoto: Boolean(personalPhoto),
+    status: 'new' as SubmissionStatus,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
   try {
-    await setDoc(phoneLockRef, {
-      submissionId,
-      createdAt: serverTimestamp(),
-    });
+    await batch.commit();
   } catch (error) {
     if (isPermissionDeniedError(error)) {
       throw new DuplicateMobileError();
@@ -193,28 +227,12 @@ export async function submitMembershipForm(
     if (isFirestoreCapacityOrFailoverError(error)) {
       return submitToCloudSqlFallback(submissionId, sanitized, mobileHash, allAttachments);
     }
-    handleFirestoreError(error, OperationType.CREATE, phoneLockPath);
-  }
-
-  // Step 2: Create the primary submission document bound to the claimed mobileHash lock
-  const submissionPath = `${SUBMISSIONS_COLLECTION}/${submissionId}`;
-  const submissionRef = doc(db, SUBMISSIONS_COLLECTION, submissionId);
-  try {
-    await setDoc(submissionRef, {
-      ...sanitized,
-      mobileHash,
-      idPhotoCount: boundedIdPhotos.length,
-      hasPersonalPhoto: Boolean(personalPhoto),
-      status: 'new' as SubmissionStatus,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    if (isFirestoreCapacityOrFailoverError(error)) {
-      return submitToCloudSqlFallback(submissionId, sanitized, mobileHash, allAttachments);
-    }
     handleFirestoreError(error, OperationType.CREATE, submissionPath);
   }
+
+  // Immediately mirror the claimed SHA-256 phone lock into Cloud SQL so any subsequent user
+  // typing the same mobile number is blocked live on the spot without waiting for an admin sync.
+  void mirrorPhoneLockToSql(mobileHash, submissionId);
 
   // Step 3: Upload compressed attachments to Firestore; if storage runs out mid-upload,
   // atomically save the complete form + all photos in Cloud SQL so zero data is lost.

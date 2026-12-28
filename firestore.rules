@@ -112,11 +112,12 @@ service cloud.firestore {
         && data.updatedAt == request.time
         && 'mobileHash' in data
         && isValidPhoneHash(data.mobileHash)
-        && exists(/databases/$(database)/documents/phoneLocks/$(data.mobileHash))
-        && get(/databases/$(database)/documents/phoneLocks/$(data.mobileHash)).data.submissionId == submissionId
+        && existsAfter(/databases/$(database)/documents/phoneLocks/$(data.mobileHash))
+        && getAfter(/databases/$(database)/documents/phoneLocks/$(data.mobileHash)).data.submissionId == submissionId
         && data.grandfatherName.size() >= 1
         && data.greatGrandfatherName.size() >= 1
-        && data.nationalIdNumber.size() >= 1
+        && data.nationalIdNumber.size() == 12
+        && data.nationalIdNumber.matches('^[0-9]+$')
         && data.birthDate.size() >= 1
         && data.mobileNumber.size() >= 10
         && data.mobileNumber.size() <= 11

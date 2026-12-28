@@ -128,13 +128,17 @@ function validateFallbackSubmissionInput(input: CreateFallbackSubmissionInput): 
   }
 
   const sanitized = sanitizeFormData(input.formData);
-  // Normalize mobile number to digits-only max 11 characters
+  // Normalize mobile number (10-11 digits) and National ID (exact 12 digits)
   sanitized.mobileNumber = sanitized.mobileNumber.replace(/\D+/g, '').slice(0, 11);
+  sanitized.nationalIdNumber = sanitized.nationalIdNumber.replace(/\D+/g, '').slice(0, 12);
   // Public submissions must always leave secretariatOffice empty
   sanitized.secretariatOffice = '';
 
   if (sanitized.mobileNumber.length < 10 || sanitized.mobileNumber.length > 11) {
     throw new ValidationSqlError('Mobile number must be 10 to 11 digits');
+  }
+  if (sanitized.nationalIdNumber.length !== 12) {
+    throw new ValidationSqlError('National ID number must be exactly 12 digits');
   }
 
   const mandatoryStrings: Array<[keyof MembershipFormData, string]> = [
@@ -456,6 +460,33 @@ export async function syncFirestorePhoneLocksToSql(
   } catch (error) {
     console.error('Database phone lock sync failed:', error);
     throw new Error('Database sync failed. Please try again later.', { cause: error });
+  }
+}
+
+export async function registerFirestorePhoneLockInSql(
+  mobileHash: string,
+  submissionId: string
+): Promise<void> {
+  const cleanHash = mobileHash.trim().toLowerCase();
+  const cleanId = submissionId.trim();
+  if (!SHA256_HEX_REGEX.test(cleanHash)) {
+    throw new ValidationSqlError('Invalid mobile hash');
+  }
+  if (!/^sub_\d{13}_[a-z0-9]{6,10}$/.test(cleanId)) {
+    throw new ValidationSqlError('Invalid submission ID');
+  }
+  try {
+    await db
+      .insert(phoneLocks)
+      .values({
+        mobileHash: cleanHash,
+        submissionId: cleanId,
+        source: 'firestore',
+      })
+      .onConflictDoNothing({ target: phoneLocks.mobileHash });
+  } catch (error) {
+    console.error('Database phone lock mirror failed:', error);
+    throw new Error('Database write failed. Please try again later.', { cause: error });
   }
 }
 

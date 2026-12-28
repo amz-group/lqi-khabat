@@ -7,7 +7,8 @@ import {
   type SubmissionAttachment,
 } from '../types/form';
 import { compressImageFile } from '../lib/imageUtils';
-import { sanitizeMobileInput } from '../lib/phoneUtils';
+import { sanitizeMobileInput, sanitizeNationalIdInput } from '../lib/phoneUtils';
+import { BirthDateInput } from './BirthDateInput';
 import { CameraCaptureModal } from './CameraCaptureModal';
 
 export interface PhotoValidationErrors {
@@ -292,40 +293,72 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
 
         {/* Row 2: National ID & Birth Date */}
         <div className="paper-grid-2">
-          <div className="paper-field-row">
-            <label className={labelClass}>ژمارەی کارتی نیشتمانی:</label>
-            <div className={boxClass('nationalIdNumber')}>
-              {isEdit ? (
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  dir="ltr"
-                  value={data.nationalIdNumber}
-                  maxLength={FIELD_MAX_LENGTHS.nationalIdNumber}
-                  onChange={(e) => handleField('nationalIdNumber', e.target.value)}
-                  placeholder="البطاقة الوطنية / کارتی نیشتمانی (١٢ ژمارە)"
-                  className={`${inputBaseClass} text-center tabular-nums placeholder:text-[11px] md:placeholder:text-[10px]`}
-                />
-              ) : (
-                <div className={`${inputBaseClass} justify-center text-center tabular-nums`} dir="ltr">
-                  {data.nationalIdNumber}
-                </div>
-              )}
+          <div className="flex flex-col">
+            <div className="paper-field-row">
+              <div className="flex items-center justify-between gap-2 sm:block">
+                <label htmlFor="membership-national-id-input" className={labelClass}>
+                  ژمارەی کارتی نیشتمانی:
+                </label>
+                {isEdit && (
+                  <span
+                    dir="ltr"
+                    className={`no-print sm:hidden text-[11px] font-semibold tabular-nums ${
+                      data.nationalIdNumber.length === 12 ? 'text-emerald-700' : 'text-neutral-500'
+                    }`}
+                  >
+                    {data.nationalIdNumber.length}/12
+                  </span>
+                )}
+              </div>
+              <div className={boxClass('nationalIdNumber')}>
+                {isEdit ? (
+                  <input
+                    id="membership-national-id-input"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    dir="ltr"
+                    value={data.nationalIdNumber}
+                    maxLength={12}
+                    onChange={(e) =>
+                      handleField('nationalIdNumber', sanitizeNationalIdInput(e.target.value))
+                    }
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData?.getData('text') ?? '';
+                      if (pasted) {
+                        e.preventDefault();
+                        handleField('nationalIdNumber', sanitizeNationalIdInput(pasted));
+                      }
+                    }}
+                    placeholder="١٢ ژمارەی کارتی نیشتمانی"
+                    className={`${inputBaseClass} text-center tabular-nums tracking-wide placeholder:text-[11px] md:placeholder:text-[10px]`}
+                    required
+                  />
+                ) : (
+                  <div className={`${inputBaseClass} justify-center text-center tabular-nums`} dir="ltr">
+                    {data.nationalIdNumber}
+                  </div>
+                )}
+              </div>
             </div>
+            {isEdit && errors.nationalIdNumber && (
+              <p className="no-print mt-1 text-[11px] font-semibold text-red-700 leading-snug">
+                {errors.nationalIdNumber}
+              </p>
+            )}
           </div>
 
           <div className="paper-field-row">
-            <label className={labelClass}>ڕێکەوتی لەدایکبوون:</label>
+            <label htmlFor="membership-birthdate-input" className={labelClass}>
+              ڕێکەوتی لەدایکبوون:
+            </label>
             <div className={boxClass('birthDate')}>
               {isEdit ? (
-                <input
-                  type="text"
-                  dir="ltr"
+                <BirthDateInput
+                  id="membership-birthdate-input"
                   value={data.birthDate}
-                  maxLength={FIELD_MAX_LENGTHS.birthDate}
-                  onChange={(e) => handleField('birthDate', e.target.value)}
-                  placeholder="Day/Month/Year"
-                  className={`${inputBaseClass} text-center tabular-nums placeholder:text-[12px] md:placeholder:text-[11px]`}
+                  onChange={(val) => handleField('birthDate', val)}
+                  inputClassName={inputBaseClass}
                 />
               ) : (
                 <div className={`${inputBaseClass} justify-center text-center tabular-nums`} dir="ltr">

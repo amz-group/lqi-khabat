@@ -10,6 +10,7 @@ import {
   isMobileHashLockedInSql,
   listSqlSubmissionAttachments,
   listSqlSubmissions,
+  registerFirestorePhoneLockInSql,
   releaseSqlPhoneLock,
   syncFirestorePhoneLocksToSql,
   updateSqlSubmissionAdminFields,
@@ -31,6 +32,24 @@ async function startServer() {
     next();
   });
 
+  // Lightweight per-IP sliding-window rate limiter for lock mirroring (max 15 per 15 min)
+  const lockRegisterHits = new Map<string, number[]>();
+  const isLockMirrorRateLimited = (ip: string): boolean => {
+    const now = Date.now();
+    const windowMs = 15 * 60 * 1000;
+    const prev = (lockRegisterHits.get(ip) ?? []).filter((ts) => now - ts < windowMs);
+    if (prev.length >= 15) {
+      lockRegisterHits.set(ip, prev);
+      return true;
+    }
+    prev.push(now);
+    lockRegisterHits.set(ip, prev);
+    if (lockRegisterHits.size > 2000) {
+      lockRegisterHits.clear();
+    }
+    return false;
+  };
+
   // Public duplicate mobile hash check (accepts only 64-char SHA-256 hex, zero PII)
   app.post('/api/submissions/check-mobile', async (req, res) => {
     try {
@@ -43,6 +62,27 @@ async function startServer() {
         return;
       }
       res.status(500).json({ error: 'Unable to check mobile number right now.' });
+    }
+  });
+
+  // Immediately mirror a claimed Firestore phone lock hash into Cloud SQL for live duplicate detection
+  app.post('/api/submissions/register-lock', async (req, res) => {
+    try {
+      const clientIp = String(req.ip || 'unknown');
+      if (isLockMirrorRateLimited(clientIp)) {
+        res.status(429).json({ error: 'Too many requests' });
+        return;
+      }
+      const mobileHash = typeof req.body?.mobileHash === 'string' ? req.body.mobileHash : '';
+      const submissionId = typeof req.body?.submissionId === 'string' ? req.body.submissionId : '';
+      await registerFirestorePhoneLockInSql(mobileHash, submissionId);
+      res.status(201).json({ ok: true });
+    } catch (error) {
+      if (error instanceof ValidationSqlError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      res.status(500).json({ error: 'Unable to register mobile lock right now.' });
     }
   });
 

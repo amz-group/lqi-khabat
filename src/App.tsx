@@ -18,7 +18,7 @@ import {
 } from './lib/submissionsApi';
 import { exportSheetElementsToPdf } from './lib/pdfExport';
 import { waitForImagesReady } from './lib/imageUtils';
-import { sanitizeMobileInput } from './lib/phoneUtils';
+import { sanitizeMobileInput, sanitizeNationalIdInput } from './lib/phoneUtils';
 import {
   EMPTY_FORM_DATA,
   type LocalAttachmentDraft,
@@ -214,6 +214,13 @@ function AppContent() {
       }
     }
 
+    const cleanNationalId = sanitizeNationalIdInput(formData.nationalIdNumber);
+    if (formData.nationalIdNumber.trim() && cleanNationalId.length !== 12) {
+      errors.nationalIdNumber =
+        'ژمارەی کارتی نیشتمانی دەبێت بە تەواوی ١٢ ژمارە بێت (نە کەمتر و نە زیاتر).';
+      missingLabels.push('ژمارەی کارتی نیشتمانی (دەبێت ١٢ ژمارە بێت)');
+    }
+
     const cleanMobile = sanitizeMobileInput(formData.mobileNumber);
     if (formData.mobileNumber.trim() && (cleanMobile.length < 10 || cleanMobile.length > 11)) {
       errors.mobileNumber = 'ژمارەی مۆبایل دەبێت ١٠ یان ١١ ژمارە بێت و لە ١١ ژمارە زیاتر نەبێت.';
@@ -262,6 +269,7 @@ function AppContent() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       if (err instanceof DuplicateMobileError) {
+        setDuplicateMobileDetected(true);
         setFieldErrors({ mobileNumber: err.message });
         setSubmitError(err.message);
         setTimeout(() => {

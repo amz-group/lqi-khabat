@@ -67,6 +67,20 @@ export function sanitizeMobileInput(raw: string): string {
 }
 
 /**
+ * Sanitizes live user input/paste in the National ID field:
+ * converts Kurdish/Arabic numerals to 0-9, strips all non-digits,
+ * and strictly caps the result at 12 digits.
+ */
+export function sanitizeNationalIdInput(raw: string): string {
+  const latin = (raw || '')
+    .split('')
+    .map((ch) => DIGIT_NORMALIZE_MAP[ch] ?? ch)
+    .join('');
+
+  return latin.replace(/\D+/g, '').slice(0, 12);
+}
+
+/**
  * Pure-JS SHA-256 fallback in case crypto.subtle is unavailable in an older WebView.
  */
 function sha256FallbackHex(ascii: string): string {
