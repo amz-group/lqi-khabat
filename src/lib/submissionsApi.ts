@@ -12,7 +12,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { authFetch, db, handleFirestoreError, OperationType } from './firebase';
-import { hashMobileNumber, normalizeMobileNumber } from './phoneUtils';
+import { hashMobileNumber, normalizeMobileNumber, sanitizeMobileInput } from './phoneUtils';
 import {
   sanitizeFormData,
   type LocalAttachmentDraft,
@@ -116,6 +116,13 @@ async function checkMobileLockedInFallback(mobileHash: string): Promise<boolean>
   }
 }
 
+export async function checkMobileAlreadyRegistered(rawMobile: string): Promise<boolean> {
+  const digits = sanitizeMobileInput(rawMobile);
+  if (digits.length < 10) return false;
+  const mobileHash = await hashMobileNumber(digits);
+  return checkMobileLockedInFallback(mobileHash);
+}
+
 async function submitToCloudSqlFallback(
   submissionId: string,
   sanitized: MembershipFormData,
@@ -152,6 +159,8 @@ export async function submitMembershipForm(
   personalPhoto: LocalAttachmentDraft | null
 ): Promise<string> {
   const sanitized = sanitizeFormData(rawData);
+  // Enforce clean digits-only mobile number capped at 11 digits
+  sanitized.mobileNumber = sanitizeMobileInput(sanitized.mobileNumber);
   // Public submissions must leave secretariatOffice empty per paper instructions & security rules
   sanitized.secretariatOffice = '';
 

@@ -7,6 +7,7 @@ import {
   type SubmissionAttachment,
 } from '../types/form';
 import { compressImageFile } from '../lib/imageUtils';
+import { sanitizeMobileInput } from '../lib/phoneUtils';
 import { CameraCaptureModal } from './CameraCaptureModal';
 
 export interface PhotoValidationErrors {
@@ -25,6 +26,7 @@ export interface PaperFormSheetProps {
   onSetPersonalPhoto?: (photo: LocalAttachmentDraft | null) => void;
   errors?: Partial<Record<keyof MembershipFormData, string>>;
   photoErrors?: PhotoValidationErrors;
+  checkingMobile?: boolean;
   forcePaperLayout?: boolean;
   sheetRef?: React.Ref<HTMLDivElement>;
 }
@@ -50,6 +52,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
   onSetPersonalPhoto,
   errors = {},
   photoErrors = {},
+  checkingMobile = false,
   forcePaperLayout = false,
   sheetRef,
 }) => {
@@ -135,7 +138,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
     : 'paper-input-text w-full bg-transparent text-[#111827] text-[13.5px] md:text-[12px] font-medium px-2 py-1.5 md:py-[4px] min-h-[30px] md:min-h-[26px] flex items-center';
 
   const boxClass = (field?: keyof MembershipFormData) =>
-    `paper-input-box flex items-center flex-1 min-w-0 rounded-md sm:rounded-none ${
+    `paper-input-box flex items-center w-full sm:w-auto sm:flex-1 min-w-0 rounded-md sm:rounded-none ${
       field && errors[field] ? 'ring-2 ring-red-600 border-red-600 bg-red-50/40' : ''
     }`;
 
@@ -337,18 +340,42 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
         <div className="paper-grid-3-personal">
           <div className="flex flex-col">
             <div className="paper-field-row">
-              <label className={labelClass}>ژ.مۆبایل:</label>
+              <div className="flex items-center justify-between gap-2 sm:block">
+                <label htmlFor="membership-mobile-input" className={labelClass}>
+                  ژ.مۆبایل:
+                </label>
+                {isEdit && (
+                  <span
+                    dir="ltr"
+                    className={`no-print sm:hidden text-[11px] font-semibold tabular-nums ${
+                      data.mobileNumber.length === 11 ? 'text-emerald-700' : 'text-neutral-500'
+                    }`}
+                  >
+                    {data.mobileNumber.length}/11
+                  </span>
+                )}
+              </div>
               <div className={boxClass('mobileNumber')}>
                 {isEdit ? (
                   <input
-                    type="tel"
-                    inputMode="tel"
+                    id="membership-mobile-input"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    pattern="[0-9]*"
                     dir="ltr"
                     value={data.mobileNumber}
-                    maxLength={FIELD_MAX_LENGTHS.mobileNumber}
-                    onChange={(e) => handleField('mobileNumber', e.target.value)}
-                    placeholder="0750 000 0000"
-                    className={`${inputBaseClass} text-center tabular-nums`}
+                    maxLength={11}
+                    onChange={(e) => handleField('mobileNumber', sanitizeMobileInput(e.target.value))}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData?.getData('text') ?? '';
+                      if (pasted) {
+                        e.preventDefault();
+                        handleField('mobileNumber', sanitizeMobileInput(pasted));
+                      }
+                    }}
+                    placeholder="07501234567"
+                    className={`${inputBaseClass} text-center tabular-nums tracking-wide`}
                     required
                   />
                 ) : (
@@ -358,6 +385,11 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                 )}
               </div>
             </div>
+            {isEdit && checkingMobile && !errors.mobileNumber && (
+              <p className="no-print mt-1 text-[11px] font-medium text-neutral-500 leading-snug">
+                پشکنینی ژمارەی مۆبایل...
+              </p>
+            )}
             {isEdit && errors.mobileNumber && (
               <p className="no-print mt-1 text-[11px] font-semibold text-red-700 leading-snug">
                 {errors.mobileNumber}

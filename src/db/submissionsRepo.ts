@@ -128,8 +128,14 @@ function validateFallbackSubmissionInput(input: CreateFallbackSubmissionInput): 
   }
 
   const sanitized = sanitizeFormData(input.formData);
+  // Normalize mobile number to digits-only max 11 characters
+  sanitized.mobileNumber = sanitized.mobileNumber.replace(/\D+/g, '').slice(0, 11);
   // Public submissions must always leave secretariatOffice empty
   sanitized.secretariatOffice = '';
+
+  if (sanitized.mobileNumber.length < 10 || sanitized.mobileNumber.length > 11) {
+    throw new ValidationSqlError('Mobile number must be 10 to 11 digits');
+  }
 
   const mandatoryStrings: Array<[keyof MembershipFormData, string]> = [
     ['firstName', sanitized.firstName],

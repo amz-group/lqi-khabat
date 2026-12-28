@@ -45,6 +45,28 @@ export function normalizeMobileNumber(raw: string): string {
 }
 
 /**
+ * Sanitizes live user input/paste in the mobile number field:
+ * converts Kurdish/Arabic numerals to 0-9, strips non-digits, normalizes pasted +964/00964,
+ * and strictly caps the result at 11 digits.
+ */
+export function sanitizeMobileInput(raw: string): string {
+  const latin = (raw || '')
+    .split('')
+    .map((ch) => DIGIT_NORMALIZE_MAP[ch] ?? ch)
+    .join('');
+
+  let digits = latin.replace(/\D+/g, '');
+
+  if (digits.startsWith('00964') && digits.length > 11) {
+    digits = '0' + digits.slice(5);
+  } else if (digits.startsWith('964') && digits.length > 11) {
+    digits = '0' + digits.slice(3);
+  }
+
+  return digits.slice(0, 11);
+}
+
+/**
  * Pure-JS SHA-256 fallback in case crypto.subtle is unavailable in an older WebView.
  */
 function sha256FallbackHex(ascii: string): string {

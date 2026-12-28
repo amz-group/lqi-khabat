@@ -11,10 +11,14 @@ import {
   Send,
 } from 'lucide-react';
 import { auth, checkIsAdminUser, signOutAdmin } from './lib/firebase';
-import { DuplicateMobileError, submitMembershipForm } from './lib/submissionsApi';
+import {
+  checkMobileAlreadyRegistered,
+  DuplicateMobileError,
+  submitMembershipForm,
+} from './lib/submissionsApi';
 import { exportSheetElementsToPdf } from './lib/pdfExport';
 import { waitForImagesReady } from './lib/imageUtils';
-import { normalizeMobileNumber } from './lib/phoneUtils';
+import { sanitizeMobileInput } from './lib/phoneUtils';
 import {
   EMPTY_FORM_DATA,
   type LocalAttachmentDraft,
@@ -57,6 +61,8 @@ function AppContent() {
   const [photoErrors, setPhotoErrors] = useState<PhotoValidationErrors>({});
   const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [checkingMobile, setCheckingMobile] = useState(false);
+  const [duplicateMobileDetected, setDuplicateMobileDetected] = useState(false);
   const [submittedRecord, setSubmittedRecord] = useState<{
     id: string;
     data: MembershipFormData;
@@ -118,6 +124,44 @@ function AppContent() {
     }
   };
 
+  // Live duplicate mobile check once the user completes a full mobile number (11 digits, or 10 digits starting with 7)
+  useEffect(() => {
+    const cleanDigits = sanitizeMobileInput(formData.mobileNumber);
+    const isCompleteMobile =
+      cleanDigits.length === 11 || (cleanDigits.length === 10 && cleanDigits.startsWith('7'));
+    if (!isCompleteMobile) {
+      setDuplicateMobileDetected(false);
+      setCheckingMobile(false);
+      return;
+    }
+
+    let cancelled = false;
+    setCheckingMobile(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const exists = await checkMobileAlreadyRegistered(cleanDigits);
+        if (cancelled) return;
+        setDuplicateMobileDetected(exists);
+        if (exists) {
+          setFieldErrors((prev) => ({
+            ...prev,
+            mobileNumber:
+              'ئەم ژمارە مۆبایلە پێشتر تۆمار کراوە؛ ناکرێت هەمان ژمارە مۆبایل دووبارە بەکاربهێنرێتەوە.',
+          }));
+        }
+      } finally {
+        if (!cancelled) {
+          setCheckingMobile(false);
+        }
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [formData.mobileNumber]);
+
   const handleResetForm = () => {
     setFormData({ ...EMPTY_FORM_DATA });
     setIdPhotos([]);
@@ -125,6 +169,7 @@ function AppContent() {
     setFieldErrors({});
     setPhotoErrors({});
     setSubmitError('');
+    setDuplicateMobileDetected(false);
   };
 
   const handleSafePrint = async () => {
@@ -169,9 +214,14 @@ function AppContent() {
       }
     }
 
-    if (formData.mobileNumber.trim() && normalizeMobileNumber(formData.mobileNumber).length < 7) {
-      errors.mobileNumber = 'تکایە ژمارەی مۆبایلێکی دروست بنووسە.';
+    const cleanMobile = sanitizeMobileInput(formData.mobileNumber);
+    if (formData.mobileNumber.trim() && (cleanMobile.length < 10 || cleanMobile.length > 11)) {
+      errors.mobileNumber = 'ژمارەی مۆبایل دەبێت ١٠ یان ١١ ژمارە بێت و لە ١١ ژمارە زیاتر نەبێت.';
       missingLabels.push('ژ.مۆبایل (دروست نییە)');
+    } else if (duplicateMobileDetected) {
+      errors.mobileNumber =
+        'ئەم ژمارە مۆبایلە پێشتر تۆمار کراوە؛ ناکرێت هەمان ژمارە مۆبایل دووبارە بەکاربهێنرێتەوە.';
+      missingLabels.push('ژ.مۆبایل (دووبارەیە)');
     }
 
     const nextPhotoErrors: PhotoValidationErrors = {};
@@ -424,6 +474,7 @@ function AppContent() {
                   }}
                   errors={fieldErrors}
                   photoErrors={photoErrors}
+                  checkingMobile={checkingMobile}
                 />
 
                 {/* Validation & Submit Controls Bar (mobile-optimized touch buttons, hidden on print) */}

@@ -445,6 +445,11 @@
   gap: 5px !important;
 }
 
+.paper-force-layout .paper-input-box {
+  width: auto !important;
+  flex: 1 1 0% !important;
+}
+
 .paper-force-layout .paper-photo-row {
   flex-direction: row !important;
   align-items: stretch !important;
@@ -652,6 +657,11 @@
     flex-direction: row !important;
     align-items: center !important;
     gap: 5px !important;
+  }
+
+  .print-a4-sheet .paper-input-box {
+    width: auto !important;
+    flex: 1 1 0% !important;
   }
 
   .print-a4-sheet .paper-photo-row {
