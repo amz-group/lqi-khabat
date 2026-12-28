@@ -15,6 +15,7 @@
         "nationalIdNumber": { "type": "string", "maxLength": 30 },
         "birthDate": { "type": "string", "maxLength": 30 },
         "mobileNumber": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "mobileHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]+$" },
         "gender": { "type": "string", "enum": ["", "نێر", "مێ"] },
         "maritalStatus": { "type": "string", "enum": ["", "سەڵت", "خێزاندار"] },
         "familyMembersCount": { "type": "string", "maxLength": 20 },
@@ -81,6 +82,16 @@
         "updatedAt"
       ]
     },
+    "PhoneLock": {
+      "title": "PhoneUniquenessLock",
+      "description": "Write-once SHA-256 hash lock guaranteeing no two submissions can reuse the same normalized mobile number without exposing raw PII.",
+      "type": "object",
+      "properties": {
+        "submissionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["submissionId", "createdAt"]
+    },
     "SubmissionAttachment": {
       "title": "SubmissionAttachment",
       "description": "Compressed image attachment (ID card or personal photo) linked atomically to a submission.",
@@ -111,11 +122,15 @@
   "firestore": {
     "/submissions/{submissionId}": {
       "schema": { "$ref": "#/entities/Submission" },
-      "description": "Submitted membership forms; public create-only, admin-only read/update/delete."
+      "description": "Submitted membership forms; public create-only (requiring matching PhoneLock), admin-only read/update/delete."
+    },
+    "/phoneLocks/{phoneHash}": {
+      "schema": { "$ref": "#/entities/PhoneLock" },
+      "description": "Write-once SHA-256 mobile number uniqueness locks; public create-only if non-existent, admin-only read/delete."
     },
     "/submissions/{submissionId}/attachments/{attachmentId}": {
       "schema": { "$ref": "#/entities/SubmissionAttachment" },
-      "description": "Compressed ID and personal photos attached atomically to a submission; admin-only read/delete."
+      "description": "Compressed ID and personal photos attached to a submission; admin-only read/delete."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },

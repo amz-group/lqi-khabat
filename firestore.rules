@@ -11,6 +11,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
+    function isValidPhoneHash(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -55,7 +59,7 @@ service cloud.firestore {
       ]) && data.keys().hasOnly([
         'headerBranch', 'headerArea', 'headerCommittee',
         'firstName', 'fatherName', 'grandfatherName', 'greatGrandfatherName',
-        'nationalIdNumber', 'birthDate', 'mobileNumber', 'gender', 'maritalStatus', 'familyMembersCount',
+        'nationalIdNumber', 'birthDate', 'mobileNumber', 'mobileHash', 'gender', 'maritalStatus', 'familyMembersCount',
         'universityInstitute', 'college', 'department', 'stage', 'school',
         'city', 'district', 'subdistrict', 'neighborhoodVillage',
         'secretariatOffice', 'branch', 'area', 'representativeCommittee',
@@ -72,6 +76,7 @@ service cloud.firestore {
       && validStr(data.nationalIdNumber, 0, 30)
       && validStr(data.birthDate, 0, 30)
       && validStr(data.mobileNumber, 1, 30)
+      && (!('mobileHash' in data) || isValidPhoneHash(data.mobileHash))
       && data.gender in ['', 'نێر', 'مێ']
       && data.maritalStatus in ['', 'سەڵت', 'خێزاندار']
       && validStr(data.familyMembersCount, 0, 20)
@@ -100,11 +105,15 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
-    function hasRequiredCreateFields(data) {
+    function hasRequiredCreateFields(data, submissionId) {
       return data.status == 'new'
         && data.secretariatOffice == ''
         && data.createdAt == request.time
         && data.updatedAt == request.time
+        && 'mobileHash' in data
+        && isValidPhoneHash(data.mobileHash)
+        && exists(/databases/$(database)/documents/phoneLocks/$(data.mobileHash))
+        && get(/databases/$(database)/documents/phoneLocks/$(data.mobileHash)).data.submissionId == submissionId
         && data.grandfatherName.size() >= 1
         && data.greatGrandfatherName.size() >= 1
         && data.nationalIdNumber.size() >= 1
@@ -124,6 +133,13 @@ service cloud.firestore {
         && data.hasPartyBackground in ['بەڵێ', 'نەخێر']
         && data.idPhotoCount >= 1
         && (data.gender == 'مێ' || data.hasPersonalPhoto == true);
+    }
+
+    function isValidPhoneLock(data) {
+      return data.keys().hasAll(['submissionId', 'createdAt'])
+        && data.keys().hasOnly(['submissionId', 'createdAt'])
+        && isValidId(data.submissionId)
+        && data.createdAt is timestamp;
     }
 
     function isValidAttachment(data, submissionId) {
@@ -146,23 +162,42 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    // Collection: /phoneLocks/{phoneHash}
+    // Write-once SHA-256 mobile uniqueness lock: prevents duplicate mobile numbers with zero public PII reads
+    match /phoneLocks/{phoneHash} {
+      allow get: if isSignedIn() && isValidPhoneHash(phoneHash) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isValidPhoneHash(phoneHash)
+        && isValidPhoneLock(incoming())
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/phoneLocks/$(phoneHash));
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidPhoneHash(phoneHash) && isAdmin();
+    }
+
     // Collection: /submissions/{submissionId}
     match /submissions/{submissionId} {
       allow get: if isSignedIn() && isValidId(submissionId) && isAdmin();
       allow list: if isSignedIn() && isAdmin();
 
-      // Public intake create: strict validation + mandatory fields + conditional personal photo for females
+      // Public intake create: strict validation + mandatory fields + unique phone lock verification
       allow create: if isValidId(submissionId)
         && isValidSubmission(incoming())
-        && hasRequiredCreateFields(incoming());
+        && hasRequiredCreateFields(incoming(), submissionId);
 
-      // Admin-only updates (status review, secretariat office note, or notes)
+      // Admin-only updates (status review, secretariat office note, notes, or one-time legacy mobileHash backfill)
       allow update: if isSignedIn()
         && isValidId(submissionId)
         && isValidSubmission(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'secretariatOffice', 'notes', 'updatedAt'])
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'secretariatOffice', 'notes', 'updatedAt'])
+          || (
+            !('mobileHash' in existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['mobileHash', 'updatedAt'])
+          )
+        )
         && isAdmin();
 
       allow delete: if isSignedIn() && isValidId(submissionId) && isAdmin();

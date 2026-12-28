@@ -8,26 +8,142 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { authFetch, db, handleFirestoreError, OperationType } from './firebase';
+import { hashMobileNumber, normalizeMobileNumber } from './phoneUtils';
 import {
   sanitizeFormData,
   type LocalAttachmentDraft,
   type MembershipFormData,
+  type StorageBackend,
   type SubmissionAttachment,
   type SubmissionRecord,
   type SubmissionStatus,
 } from '../types/form';
 
 const SUBMISSIONS_COLLECTION = 'submissions';
+const PHONE_LOCKS_COLLECTION = 'phoneLocks';
 
-// In-memory cache for fetched attachments to keep Firestore read units minimal
+// In-memory cache for fetched attachments to keep database read units minimal
 const attachmentsCache = new Map<string, SubmissionAttachment[]>();
+
+export class DuplicateMobileError extends Error {
+  constructor() {
+    super('ئەم ژمارە مۆبایلە پێشتر تۆمار کراوە؛ ناکرێت هەمان ژمارە مۆبایل دووبارە بەکاربهێنرێتەوە.');
+    this.name = 'DuplicateMobileError';
+  }
+}
 
 function generateSafeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10);
   return `${prefix}_${Date.now()}_${rand}`;
+}
+
+function isPermissionDeniedError(error: unknown): boolean {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = String((error as { code?: string }).code);
+    if (code === 'permission-denied' || code.includes('permission-denied')) {
+      return true;
+    }
+  }
+  if (error instanceof Error && /permission-denied|insufficient permissions/i.test(error.message)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Detects Firebase Firestore storage-full, quota exhaustion, or capacity failures
+ * so submissions automatically fail over to Cloud SQL PostgreSQL with zero data loss.
+ */
+function isFirestoreCapacityOrFailoverError(error: unknown): boolean {
+  if (error instanceof DuplicateMobileError) return false;
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: string }).code).toLowerCase()
+      : '';
+  const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+
+  const capacityCodes = [
+    'resource-exhausted',
+    'quota-exceeded',
+    'unavailable',
+    'deadline-exceeded',
+    'aborted',
+    'internal',
+    'failed-precondition',
+    'data-loss',
+  ];
+  if (capacityCodes.some((c) => code.includes(c))) {
+    return true;
+  }
+  if (
+    /resource[-_ ]exhausted|quota|storage|limit exceeded|too large|maximum|capacity|unavailable|deadline/i.test(
+      message
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function parseTimestamp(value: unknown): Timestamp | null {
+  if (!value) return null;
+  if (value instanceof Timestamp) return value;
+  if (typeof value === 'object' && value !== null && 'toDate' in value && typeof (value as { toDate?: unknown }).toDate === 'function') {
+    return value as Timestamp;
+  }
+  const date = new Date(String(value));
+  if (Number.isNaN(date.getTime())) return null;
+  return Timestamp.fromDate(date);
+}
+
+async function checkMobileLockedInFallback(mobileHash: string): Promise<boolean> {
+  try {
+    const res = await fetch('/api/submissions/check-mobile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mobileHash }),
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { exists?: boolean };
+    return Boolean(data.exists);
+  } catch {
+    // Non-fatal: primary Firestore phone lock still enforces uniqueness
+    return false;
+  }
+}
+
+async function submitToCloudSqlFallback(
+  submissionId: string,
+  sanitized: MembershipFormData,
+  mobileHash: string,
+  allAttachments: LocalAttachmentDraft[]
+): Promise<string> {
+  const res = await fetch('/api/submissions/fallback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: submissionId,
+      mobileHash,
+      formData: sanitized,
+      attachments: allAttachments,
+    }),
+  });
+
+  if (res.status === 409) {
+    throw new DuplicateMobileError();
+  }
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({ error: 'Backup storage failed' }));
+    throw new Error(String((errBody as { error?: string }).error || 'Backup storage failed'));
+  }
+
+  const data = (await res.json()) as { id?: string };
+  return data.id || submissionId;
 }
 
 export async function submitMembershipForm(
@@ -40,13 +156,44 @@ export async function submitMembershipForm(
   sanitized.secretariatOffice = '';
 
   const boundedIdPhotos = idPhotos.slice(0, 4);
+  const allAttachments: LocalAttachmentDraft[] = [
+    ...boundedIdPhotos,
+    ...(personalPhoto ? [personalPhoto] : []),
+  ];
   const submissionId = generateSafeId('sub');
-  const submissionPath = `${SUBMISSIONS_COLLECTION}/${submissionId}`;
+  const mobileHash = await hashMobileNumber(sanitized.mobileNumber);
 
+  // Step 0: Cross-database duplicate mobile guard (checks Cloud SQL phone_locks using SHA-256 hash only)
+  const lockedInBackup = await checkMobileLockedInFallback(mobileHash);
+  if (lockedInBackup) {
+    throw new DuplicateMobileError();
+  }
+
+  // Step 1: Primary write to Firebase Firestore (unchanged behavior until Firestore reaches capacity)
+  const phoneLockPath = `${PHONE_LOCKS_COLLECTION}/${mobileHash}`;
+  const phoneLockRef = doc(db, PHONE_LOCKS_COLLECTION, mobileHash);
+  try {
+    await setDoc(phoneLockRef, {
+      submissionId,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      throw new DuplicateMobileError();
+    }
+    if (isFirestoreCapacityOrFailoverError(error)) {
+      return submitToCloudSqlFallback(submissionId, sanitized, mobileHash, allAttachments);
+    }
+    handleFirestoreError(error, OperationType.CREATE, phoneLockPath);
+  }
+
+  // Step 2: Create the primary submission document bound to the claimed mobileHash lock
+  const submissionPath = `${SUBMISSIONS_COLLECTION}/${submissionId}`;
   const submissionRef = doc(db, SUBMISSIONS_COLLECTION, submissionId);
   try {
     await setDoc(submissionRef, {
       ...sanitized,
+      mobileHash,
       idPhotoCount: boundedIdPhotos.length,
       hasPersonalPhoto: Boolean(personalPhoto),
       status: 'new' as SubmissionStatus,
@@ -54,14 +201,14 @@ export async function submitMembershipForm(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
+    if (isFirestoreCapacityOrFailoverError(error)) {
+      return submitToCloudSqlFallback(submissionId, sanitized, mobileHash, allAttachments);
+    }
     handleFirestoreError(error, OperationType.CREATE, submissionPath);
   }
 
-  const allAttachments: LocalAttachmentDraft[] = [
-    ...boundedIdPhotos,
-    ...(personalPhoto ? [personalPhoto] : []),
-  ];
-
+  // Step 3: Upload compressed attachments to Firestore; if storage runs out mid-upload,
+  // atomically save the complete form + all photos in Cloud SQL so zero data is lost.
   for (let idx = 0; idx < allAttachments.length; idx += 1) {
     const att = allAttachments[idx];
     const attId = generateSafeId(`att${idx}`);
@@ -78,6 +225,9 @@ export async function submitMembershipForm(
         createdAt: serverTimestamp(),
       });
     } catch (error) {
+      if (isFirestoreCapacityOrFailoverError(error)) {
+        return submitToCloudSqlFallback(submissionId, sanitized, mobileHash, allAttachments);
+      }
       handleFirestoreError(error, OperationType.CREATE, attPath);
     }
   }
@@ -85,67 +235,196 @@ export async function submitMembershipForm(
   return submissionId;
 }
 
-export async function fetchSubmissions(maxRows = 300): Promise<SubmissionRecord[]> {
-  try {
-    const q = query(
-      collection(db, SUBMISSIONS_COLLECTION),
-      orderBy('createdAt', 'desc'),
-      limit(maxRows)
-    );
-    const snap = await getDocs(q);
-    return snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        headerBranch: String(data.headerBranch ?? ''),
-        headerArea: String(data.headerArea ?? ''),
-        headerCommittee: String(data.headerCommittee ?? ''),
-        firstName: String(data.firstName ?? ''),
-        fatherName: String(data.fatherName ?? ''),
-        grandfatherName: String(data.grandfatherName ?? ''),
-        greatGrandfatherName: String(data.greatGrandfatherName ?? ''),
-        nationalIdNumber: String(data.nationalIdNumber ?? ''),
-        birthDate: String(data.birthDate ?? ''),
-        mobileNumber: String(data.mobileNumber ?? ''),
-        gender: (data.gender ?? '') as SubmissionRecord['gender'],
-        maritalStatus: (data.maritalStatus ?? '') as SubmissionRecord['maritalStatus'],
-        familyMembersCount: String(data.familyMembersCount ?? ''),
-        universityInstitute: String(data.universityInstitute ?? ''),
-        college: String(data.college ?? ''),
-        department: String(data.department ?? ''),
-        stage: String(data.stage ?? ''),
-        school: String(data.school ?? ''),
-        city: String(data.city ?? ''),
-        district: String(data.district ?? ''),
-        subdistrict: String(data.subdistrict ?? ''),
-        neighborhoodVillage: String(data.neighborhoodVillage ?? ''),
-        secretariatOffice: String(data.secretariatOffice ?? ''),
-        branch: String(data.branch ?? ''),
-        area: String(data.area ?? ''),
-        representativeCommittee: String(data.representativeCommittee ?? ''),
-        hasPartyBackground: (data.hasPartyBackground ?? '') as SubmissionRecord['hasPartyBackground'],
-        partyBackgroundDetails: String(data.partyBackgroundDetails ?? ''),
-        hasVoterCard: (data.hasVoterCard ?? '') as SubmissionRecord['hasVoterCard'],
-        partyIdCode: String(data.partyIdCode ?? ''),
-        notes: String(data.notes ?? ''),
-        idPhotoCount: Number(data.idPhotoCount ?? 0),
-        hasPersonalPhoto: Boolean(data.hasPersonalPhoto),
-        status: (data.status ?? 'new') as SubmissionStatus,
-        createdAt: data.createdAt ?? null,
-        updatedAt: data.updatedAt ?? null,
-      };
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, SUBMISSIONS_COLLECTION);
+function mapRawRowToRecord(
+  id: string,
+  data: Record<string, unknown>,
+  storageBackend: StorageBackend
+): SubmissionRecord {
+  return {
+    id,
+    storageBackend,
+    headerBranch: String(data.headerBranch ?? ''),
+    headerArea: String(data.headerArea ?? ''),
+    headerCommittee: String(data.headerCommittee ?? ''),
+    firstName: String(data.firstName ?? ''),
+    fatherName: String(data.fatherName ?? ''),
+    grandfatherName: String(data.grandfatherName ?? ''),
+    greatGrandfatherName: String(data.greatGrandfatherName ?? ''),
+    nationalIdNumber: String(data.nationalIdNumber ?? ''),
+    birthDate: String(data.birthDate ?? ''),
+    mobileNumber: String(data.mobileNumber ?? ''),
+    mobileHash: typeof data.mobileHash === 'string' ? data.mobileHash : undefined,
+    gender: (data.gender ?? '') as SubmissionRecord['gender'],
+    maritalStatus: (data.maritalStatus ?? '') as SubmissionRecord['maritalStatus'],
+    familyMembersCount: String(data.familyMembersCount ?? ''),
+    universityInstitute: String(data.universityInstitute ?? ''),
+    college: String(data.college ?? ''),
+    department: String(data.department ?? ''),
+    stage: String(data.stage ?? ''),
+    school: String(data.school ?? ''),
+    city: String(data.city ?? ''),
+    district: String(data.district ?? ''),
+    subdistrict: String(data.subdistrict ?? ''),
+    neighborhoodVillage: String(data.neighborhoodVillage ?? ''),
+    secretariatOffice: String(data.secretariatOffice ?? ''),
+    branch: String(data.branch ?? ''),
+    area: String(data.area ?? ''),
+    representativeCommittee: String(data.representativeCommittee ?? ''),
+    hasPartyBackground: (data.hasPartyBackground ?? '') as SubmissionRecord['hasPartyBackground'],
+    partyBackgroundDetails: String(data.partyBackgroundDetails ?? ''),
+    hasVoterCard: (data.hasVoterCard ?? '') as SubmissionRecord['hasVoterCard'],
+    partyIdCode: String(data.partyIdCode ?? ''),
+    notes: String(data.notes ?? ''),
+    idPhotoCount: Number(data.idPhotoCount ?? 0),
+    hasPersonalPhoto: Boolean(data.hasPersonalPhoto),
+    status: (data.status ?? 'new') as SubmissionStatus,
+    createdAt: parseTimestamp(data.createdAt),
+    updatedAt: parseTimestamp(data.updatedAt),
+  };
+}
+
+async function fetchFirestoreSubmissions(maxRows: number): Promise<SubmissionRecord[]> {
+  const q = query(
+    collection(db, SUBMISSIONS_COLLECTION),
+    orderBy('createdAt', 'desc'),
+    limit(maxRows)
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((d) =>
+    mapRawRowToRecord(d.id, d.data() as Record<string, unknown>, 'firestore')
+  );
+}
+
+async function fetchCloudSqlSubmissions(maxRows: number): Promise<SubmissionRecord[]> {
+  const res = await authFetch(`/api/admin/submissions?limit=${encodeURIComponent(String(maxRows))}`);
+  if (!res.ok) {
+    throw new Error(`Cloud SQL submissions fetch failed (${res.status})`);
+  }
+  const payload = (await res.json()) as { submissions?: Record<string, unknown>[] };
+  const rows = Array.isArray(payload.submissions) ? payload.submissions : [];
+  return rows.map((row) => mapRawRowToRecord(String(row.id ?? ''), row, 'cloudsql'));
+}
+
+/**
+ * Fetches and seamlessly unifies submissions from both Firebase Firestore and Cloud SQL
+ * into a single sorted list (deduplicating by ID, preferring the complete Cloud SQL record
+ * if a boundary submission failed over mid-upload).
+ */
+export async function fetchSubmissions(maxRows = 2000): Promise<SubmissionRecord[]> {
+  const [firestoreResult, sqlResult] = await Promise.allSettled([
+    fetchFirestoreSubmissions(maxRows),
+    fetchCloudSqlSubmissions(maxRows),
+  ]);
+
+  const firestoreRows = firestoreResult.status === 'fulfilled' ? firestoreResult.value : [];
+  const sqlRows = sqlResult.status === 'fulfilled' ? sqlResult.value : [];
+
+  if (firestoreResult.status === 'rejected' && sqlResult.status === 'rejected') {
+    handleFirestoreError(firestoreResult.reason, OperationType.LIST, SUBMISSIONS_COLLECTION);
+  }
+
+  const mergedById = new Map<string, SubmissionRecord>();
+  for (const row of firestoreRows) {
+    mergedById.set(row.id, row);
+  }
+  // Cloud SQL wins on identical ID in case a boundary upload failed mid-attachment on Firestore
+  // and completed atomically in Cloud SQL.
+  for (const row of sqlRows) {
+    mergedById.set(row.id, row);
+  }
+
+  return Array.from(mergedById.values()).sort((a, b) => {
+    const aMs = a.createdAt ? a.createdAt.toDate().getTime() : 0;
+    const bMs = b.createdAt ? b.createdAt.toDate().getTime() : 0;
+    return bMs - aMs;
+  });
+}
+
+/**
+ * One-time admin helper that backfills Firestore /phoneLocks/{hash} for older records
+ * AND mirrors all Firestore mobile hashes into Cloud SQL phone_locks so duplicate phone
+ * prevention remains 100% seamless across both databases before and after failover.
+ */
+export async function backfillLegacyPhoneLocks(submissions: SubmissionRecord[]): Promise<void> {
+  const firestoreSubs = submissions.filter((s) => (s.storageBackend ?? 'firestore') === 'firestore');
+  const legacy = firestoreSubs.filter(
+    (s) => !s.mobileHash && normalizeMobileNumber(s.mobileNumber).length >= 7
+  );
+
+  const hashesToSync: Array<{ mobileHash: string; submissionId: string }> = [];
+
+  for (const sub of firestoreSubs) {
+    if (sub.mobileHash) {
+      hashesToSync.push({ mobileHash: sub.mobileHash, submissionId: sub.id });
+    }
+  }
+
+  for (const sub of legacy) {
+    try {
+      const mobileHash = await hashMobileNumber(sub.mobileNumber);
+      hashesToSync.push({ mobileHash, submissionId: sub.id });
+      try {
+        await setDoc(doc(db, PHONE_LOCKS_COLLECTION, mobileHash), {
+          submissionId: sub.id,
+          createdAt: serverTimestamp(),
+        });
+      } catch {
+        // Lock may already exist or Firestore may be full; continue mirroring to Cloud SQL
+      }
+      try {
+        await updateDoc(doc(db, SUBMISSIONS_COLLECTION, sub.id), {
+          mobileHash,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-fatal if Firestore is at capacity
+      }
+    } catch {
+      // Non-fatal background sync
+    }
+  }
+
+  if (hashesToSync.length > 0) {
+    try {
+      await authFetch('/api/admin/phone-locks/sync', {
+        method: 'POST',
+        body: JSON.stringify({ entries: hashesToSync }),
+      });
+    } catch {
+      // Non-fatal background sync
+    }
   }
 }
 
 export async function fetchSubmissionAttachments(
   submissionId: string,
+  storageBackend: StorageBackend = 'firestore',
   forceRefresh = false
 ): Promise<SubmissionAttachment[]> {
   if (!forceRefresh && attachmentsCache.has(submissionId)) {
     return attachmentsCache.get(submissionId)!;
+  }
+
+  if (storageBackend === 'cloudsql') {
+    const res = await authFetch(
+      `/api/admin/submissions/${encodeURIComponent(submissionId)}/attachments`
+    );
+    if (!res.ok) {
+      throw new Error(`Failed to fetch backup attachments (${res.status})`);
+    }
+    const payload = (await res.json()) as { attachments?: Record<string, unknown>[] };
+    const rawItems = Array.isArray(payload.attachments) ? payload.attachments : [];
+    const items: SubmissionAttachment[] = rawItems.map((data) => ({
+      id: String(data.id ?? ''),
+      submissionId: String(data.submissionId ?? submissionId),
+      kind: data.kind === 'personal_photo' ? 'personal_photo' : 'id_card',
+      fileName: String(data.fileName ?? ''),
+      mimeType: (data.mimeType ?? 'image/jpeg') as SubmissionAttachment['mimeType'],
+      dataUrl: String(data.dataUrl ?? ''),
+      createdAt: parseTimestamp(data.createdAt),
+    }));
+    attachmentsCache.set(submissionId, items);
+    return items;
   }
 
   const path = `${SUBMISSIONS_COLLECTION}/${submissionId}/attachments`;
@@ -177,8 +456,20 @@ export async function updateSubmissionAdminFields(
     status?: SubmissionStatus;
     secretariatOffice?: string;
     notes?: string;
-  }
+  },
+  storageBackend: StorageBackend = 'firestore'
 ): Promise<void> {
+  if (storageBackend === 'cloudsql') {
+    const res = await authFetch(`/api/admin/submissions/${encodeURIComponent(submissionId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to update backup submission (${res.status})`);
+    }
+    return;
+  }
+
   const path = `${SUBMISSIONS_COLLECTION}/${submissionId}`;
   try {
     const payload: Record<string, unknown> = {
@@ -199,7 +490,42 @@ export async function updateSubmissionAdminFields(
   }
 }
 
-export async function deleteSubmissionWithAttachments(submissionId: string): Promise<void> {
+export async function deleteSubmissionWithAttachments(
+  submissionId: string,
+  mobileNumber?: string,
+  existingMobileHash?: string,
+  storageBackend: StorageBackend = 'firestore'
+): Promise<void> {
+  const lockHash =
+    existingMobileHash ||
+    (mobileNumber && normalizeMobileNumber(mobileNumber).length >= 7
+      ? await hashMobileNumber(mobileNumber)
+      : '');
+
+  if (storageBackend === 'cloudsql') {
+    const res = await authFetch(`/api/admin/submissions/${encodeURIComponent(submissionId)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok && res.status !== 404) {
+      throw new Error(`Failed to delete backup submission (${res.status})`);
+    }
+    attachmentsCache.delete(submissionId);
+    // Clean up any boundary Firestore shell or lock if one existed for the same ID
+    try {
+      await deleteDoc(doc(db, SUBMISSIONS_COLLECTION, submissionId));
+    } catch {
+      // Ignore if not present in Firestore
+    }
+    if (lockHash) {
+      try {
+        await deleteDoc(doc(db, PHONE_LOCKS_COLLECTION, lockHash));
+      } catch {
+        // Ignore if not present in Firestore
+      }
+    }
+    return;
+  }
+
   const attPath = `${SUBMISSIONS_COLLECTION}/${submissionId}/attachments`;
   try {
     const attSnap = await getDocs(
@@ -211,6 +537,22 @@ export async function deleteSubmissionWithAttachments(submissionId: string): Pro
     attachmentsCache.delete(submissionId);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, attPath);
+  }
+
+  // Release the phone lock in both Firestore and Cloud SQL so a deleted submission's number can be reused
+  if (lockHash) {
+    try {
+      await deleteDoc(doc(db, PHONE_LOCKS_COLLECTION, lockHash));
+    } catch {
+      // Ignore if lock was already removed or never existed
+    }
+    try {
+      await authFetch(`/api/admin/phone-locks/${encodeURIComponent(lockHash)}`, {
+        method: 'DELETE',
+      });
+    } catch {
+      // Ignore if not mirrored yet
+    }
   }
 
   const subPath = `${SUBMISSIONS_COLLECTION}/${submissionId}`;

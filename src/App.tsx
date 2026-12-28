@@ -11,9 +11,10 @@ import {
   Send,
 } from 'lucide-react';
 import { auth, checkIsAdminUser, signOutAdmin } from './lib/firebase';
-import { submitMembershipForm } from './lib/submissionsApi';
+import { DuplicateMobileError, submitMembershipForm } from './lib/submissionsApi';
 import { exportSheetElementsToPdf } from './lib/pdfExport';
 import { waitForImagesReady } from './lib/imageUtils';
+import { normalizeMobileNumber } from './lib/phoneUtils';
 import {
   EMPTY_FORM_DATA,
   type LocalAttachmentDraft,
@@ -22,6 +23,7 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PaperFormSheet, type PhotoValidationErrors } from './components/PaperFormSheet';
 import { AdminDashboard } from './components/AdminDashboard';
+import { CreatorFooter } from './components/CreatorFooter';
 
 function checkIsAdminRoute(): boolean {
   if (typeof window === 'undefined') return false;
@@ -166,6 +168,11 @@ function AppContent() {
       }
     }
 
+    if (formData.mobileNumber.trim() && normalizeMobileNumber(formData.mobileNumber).length < 7) {
+      errors.mobileNumber = 'تکایە ژمارەی مۆبایلێکی دروست بنووسە.';
+      missingLabels.push('ژ.مۆبایل (دروست نییە)');
+    }
+
     const nextPhotoErrors: PhotoValidationErrors = {};
     if (idPhotos.length === 0) {
       nextPhotoErrors.idPhotos = 'بارکردن یان گرتنی وێنەی ناسنامە ئیجبارییە.';
@@ -203,8 +210,19 @@ function AppContent() {
       handleResetForm();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      console.error('Form submit error:', err);
-      setSubmitError('ناردنی فۆرمەکە سەرکەوتوو نەبوو. تکایە هێڵی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدەوە.');
+      if (err instanceof DuplicateMobileError) {
+        setFieldErrors({ mobileNumber: err.message });
+        setSubmitError(err.message);
+        setTimeout(() => {
+          const firstErrEl = document.querySelector('.ring-red-600');
+          firstErrEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 60);
+      } else {
+        console.error('Form submit error:', err);
+        setSubmitError(
+          'ناردنی فۆرمەکە سەرکەوتوو نەبوو. تکایە هێڵی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدەوە.'
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -441,15 +459,8 @@ function AppContent() {
         )}
       </main>
 
-      {/* Creator Credit Footer (hidden on print so A4 paper stays 1-to-1) */}
-      <footer className="no-print border-t border-neutral-200 bg-white/80 py-3.5 px-4 text-center">
-        <p className="text-xs text-neutral-600">
-          ئەم وێبسایتە دروستکراوە لەلایەن{' '}
-          <span dir="ltr" className="font-bold text-neutral-900">
-            Mohammed Barzan Ali
-          </span>
-        </p>
-      </footer>
+      {/* Animated Creator Credit Footer (hidden on print so A4 paper stays 1-to-1) */}
+      <CreatorFooter />
     </div>
   );
 }

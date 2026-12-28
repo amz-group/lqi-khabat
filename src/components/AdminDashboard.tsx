@@ -33,6 +33,7 @@ import {
   signOutAdmin,
 } from '../lib/firebase';
 import {
+  backfillLegacyPhoneLocks,
   deleteSubmissionWithAttachments,
   fetchSubmissionAttachments,
   fetchSubmissions,
@@ -155,8 +156,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setLoading(true);
     setLoadError('');
     try {
-      const rows = await fetchSubmissions(300);
+      const rows = await fetchSubmissions(2000);
       setSubmissions(rows);
+      void backfillLegacyPhoneLocks(rows);
     } catch (err) {
       console.error(err);
       setLoadError('نەتوانرا فۆرمەکان لە بنکەدراوە بهێنرێنەوە. تکایە دووبارە هەوڵ بدەوە.');
@@ -335,7 +337,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         !updatedMap[item.id]
       ) {
         try {
-          const atts = await fetchSubmissionAttachments(item.id);
+          const atts = await fetchSubmissionAttachments(item.id, item.storageBackend);
           updatedMap[item.id] = atts;
         } catch (err) {
           console.error('Attachment load error for', item.id, err);
@@ -355,7 +357,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if ((sub.idPhotoCount > 0 || sub.hasPersonalPhoto) && !attachmentsBySubId[sub.id]) {
       setModalLoadingAttachments(true);
       try {
-        const atts = await fetchSubmissionAttachments(sub.id);
+        const atts = await fetchSubmissionAttachments(sub.id, sub.storageBackend);
         setAttachmentsBySubId((prev) => ({ ...prev, [sub.id]: atts }));
       } catch (err) {
         console.error(err);
@@ -370,7 +372,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if ((sub.idPhotoCount > 0 || sub.hasPersonalPhoto) && !attachmentsBySubId[sub.id]) {
       setTransferLoadingAttachments(true);
       try {
-        const atts = await fetchSubmissionAttachments(sub.id);
+        const atts = await fetchSubmissionAttachments(sub.id, sub.storageBackend);
         setAttachmentsBySubId((prev) => ({ ...prev, [sub.id]: atts }));
       } catch (err) {
         console.error(err);
@@ -385,10 +387,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setSavingAdminEdit(true);
     setSaveNotice('');
     try {
-      await updateSubmissionAdminFields(activeSubmission.id, {
-        status: editStatus,
-        secretariatOffice: editSecretariat,
-      });
+      await updateSubmissionAdminFields(
+        activeSubmission.id,
+        {
+          status: editStatus,
+          secretariatOffice: editSecretariat,
+        },
+        activeSubmission.storageBackend
+      );
       setSubmissions((prev) =>
         prev.map((s) =>
           s.id === activeSubmission.id
@@ -412,8 +418,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleDeleteSubmission = async (id: string) => {
     setDeletingId(id);
+    const target = submissions.find((s) => s.id === id);
     try {
-      await deleteSubmissionWithAttachments(id);
+      await deleteSubmissionWithAttachments(
+        id,
+        target?.mobileNumber,
+        target?.mobileHash,
+        target?.storageBackend
+      );
       setSubmissions((prev) => prev.filter((s) => s.id !== id));
       setSelectedIds((prev) => {
         const next = new Set(prev);

@@ -20,3 +20,10 @@
 10. **Orphaned Attachment Upload**: Creating `/submissions/fakeId/attachments/att1` without parent submission existing -> DENIED.
 11. **Oversized Image Blob**: Creating attachment with `dataUrl.size() > 250000` -> DENIED.
 12. **Self-Privilege Escalation**: Non-admin attempting to create `/admins/{uid}` -> DENIED.
+
+
+## Addendum: Mobile Number Uniqueness Lock (`/phoneLocks/{phoneHash}`)
+- **Invariant**: Every normalized mobile number maps deterministically to a 64-char lowercase SHA-256 hex ID in `/phoneLocks/{phoneHash}`.
+- **Duplicate Rejection**: `/phoneLocks/{phoneHash}` allows `create` only when `!exists(...)` and denies `update: if false`, making duplicate submissions impossible at the database layer without exposing any public `read`/`list` PII access.
+- **Submission Binding**: Creating `/submissions/{submissionId}` requires a valid `mobileHash` whose `/phoneLocks/{mobileHash}` exists and references the exact same `submissionId`.
+- **Admin Cleanup**: Admins can delete `/phoneLocks/{phoneHash}` when deleting a submission so the number is released cleanly.

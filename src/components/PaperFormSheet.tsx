@@ -335,27 +335,34 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
 
         {/* Row 3: Mobile, Gender, Marital Status */}
         <div className="paper-grid-3-personal">
-          <div className="paper-field-row">
-            <label className={labelClass}>ژ.مۆبایل:</label>
-            <div className={boxClass('mobileNumber')}>
-              {isEdit ? (
-                <input
-                  type="tel"
-                  inputMode="tel"
-                  dir="ltr"
-                  value={data.mobileNumber}
-                  maxLength={FIELD_MAX_LENGTHS.mobileNumber}
-                  onChange={(e) => handleField('mobileNumber', e.target.value)}
-                  placeholder="0750 000 0000"
-                  className={`${inputBaseClass} text-center tabular-nums`}
-                  required
-                />
-              ) : (
-                <div className={`${inputBaseClass} justify-center text-center tabular-nums`} dir="ltr">
-                  {data.mobileNumber}
-                </div>
-              )}
+          <div className="flex flex-col">
+            <div className="paper-field-row">
+              <label className={labelClass}>ژ.مۆبایل:</label>
+              <div className={boxClass('mobileNumber')}>
+                {isEdit ? (
+                  <input
+                    type="tel"
+                    inputMode="tel"
+                    dir="ltr"
+                    value={data.mobileNumber}
+                    maxLength={FIELD_MAX_LENGTHS.mobileNumber}
+                    onChange={(e) => handleField('mobileNumber', e.target.value)}
+                    placeholder="0750 000 0000"
+                    className={`${inputBaseClass} text-center tabular-nums`}
+                    required
+                  />
+                ) : (
+                  <div className={`${inputBaseClass} justify-center text-center tabular-nums`} dir="ltr">
+                    {data.mobileNumber}
+                  </div>
+                )}
+              </div>
             </div>
+            {isEdit && errors.mobileNumber && (
+              <p className="no-print mt-1 text-[11px] font-semibold text-red-700 leading-snug">
+                {errors.mobileNumber}
+              </p>
+            )}
           </div>
 
           <div className="paper-field-row">
