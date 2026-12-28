@@ -140,9 +140,9 @@
 .creator-led-frame {
   position: relative;
   overflow: hidden;
-  background-color: #24060a;
+  background-color: #061229;
   box-shadow:
-    0 0 28px -6px rgba(239, 68, 68, 0.5),
+    0 0 28px -6px rgba(59, 130, 246, 0.55),
     0 18px 40px -18px rgba(0, 0, 0, 0.65);
 }
 
@@ -156,20 +156,20 @@
     from 0deg,
     transparent 0deg,
     transparent 50deg,
-    #7f1d1d 70deg,
-    #dc2626 84deg,
-    #ef4444 92deg,
-    #fff1f2 98deg,
-    #fb7185 104deg,
-    #991b1b 116deg,
+    #1e3a8a 70deg,
+    #2563eb 84deg,
+    #3b82f6 92deg,
+    #e0f2fe 98deg,
+    #38bdf8 104deg,
+    #1d4ed8 116deg,
     transparent 140deg,
     transparent 230deg,
-    #7f1d1d 250deg,
-    #dc2626 264deg,
-    #ef4444 272deg,
-    #fff1f2 278deg,
-    #fb7185 284deg,
-    #991b1b 296deg,
+    #1e3a8a 250deg,
+    #2563eb 264deg,
+    #3b82f6 272deg,
+    #e0f2fe 278deg,
+    #38bdf8 284deg,
+    #1d4ed8 296deg,
     transparent 320deg,
     transparent 360deg
   );
@@ -185,11 +185,11 @@
 .creator-name-shimmer {
   background: linear-gradient(
     90deg,
-    #ffe4e6 0%,
+    #dbeafe 0%,
     #ffffff 24%,
-    #fca5a5 48%,
+    #7dd3fc 48%,
     #ffffff 74%,
-    #ffe4e6 100%
+    #dbeafe 100%
   );
   background-size: 220% auto;
   -webkit-background-clip: text;

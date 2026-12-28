@@ -22,17 +22,17 @@ export const CreatorFooter: React.FC = () => {
     <footer className="no-print px-3 sm:px-6 pt-4 pb-8">
       <div className="max-w-[820px] mx-auto">
         <div className="creator-led-shell">
-          {/* Synchronized Soft Backlit Red LED Outer Halo */}
+          {/* Synchronized Soft Backlit Blue LED Outer Halo */}
           <div aria-hidden="true" className="creator-led-halo">
             <div className="creator-led-beam" />
           </div>
 
-          {/* Razor-Sharp Moving Red LED Perimeter Frame */}
+          {/* Razor-Sharp Moving Blue LED Perimeter Frame */}
           <div className="creator-led-frame rounded-2xl p-[2px]">
             <div aria-hidden="true" className="creator-led-beam" />
 
-            {/* Luxury Smoked-Ruby Obsidian Card */}
-            <div className="relative z-10 overflow-hidden rounded-[14px] bg-gradient-to-l from-[#140406] via-[#21060b] to-[#110305] px-4 py-4 sm:px-6 sm:py-5 text-white ring-1 ring-inset ring-red-400/15">
+            {/* Luxury Deep-Sapphire Obsidian Card */}
+            <div className="relative z-10 overflow-hidden rounded-[14px] bg-gradient-to-l from-[#040c1b] via-[#081733] to-[#030916] px-4 py-4 sm:px-6 sm:py-5 text-white ring-1 ring-inset ring-blue-400/20">
               {/* Ultra-fine micro-dot luxury texture */}
               <div
                 aria-hidden="true"
@@ -42,17 +42,17 @@ export const CreatorFooter: React.FC = () => {
               {/* Subtle top specular reflection hairline */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-red-300/45 to-transparent"
+                className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-sky-300/50 to-transparent"
               />
 
-              {/* Soft drifting ruby ambient depth orbs */}
+              {/* Soft drifting sapphire ambient depth orbs */}
               <div
                 aria-hidden="true"
-                className="creator-aura-orb pointer-events-none absolute -top-16 -right-12 h-44 w-44 rounded-full bg-red-600/30 blur-3xl"
+                className="creator-aura-orb pointer-events-none absolute -top-16 -right-12 h-44 w-44 rounded-full bg-blue-600/30 blur-3xl"
               />
               <div
                 aria-hidden="true"
-                className="creator-aura-orb pointer-events-none absolute -bottom-16 left-8 h-40 w-40 rounded-full bg-rose-600/20 blur-3xl"
+                className="creator-aura-orb pointer-events-none absolute -bottom-16 left-8 h-40 w-40 rounded-full bg-sky-500/20 blur-3xl"
               />
 
               <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -61,13 +61,13 @@ export const CreatorFooter: React.FC = () => {
                   <div className="creator-emblem-float relative flex h-13 w-13 shrink-0 items-center justify-center">
                     <span
                       aria-hidden="true"
-                      className="creator-ring-spin absolute inset-0 rounded-full border border-dashed border-red-400/65"
+                      className="creator-ring-spin absolute inset-0 rounded-full border border-dashed border-sky-400/65"
                     />
                     <span
                       aria-hidden="true"
-                      className="absolute inset-1 rounded-full bg-red-500/15 blur-sm"
+                      className="absolute inset-1 rounded-full bg-blue-500/20 blur-sm"
                     />
-                    <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-red-500 via-red-600 to-red-900 text-white shadow-[0_0_20px_rgba(239,68,68,0.55)] ring-1 ring-white/25">
+                    <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 via-blue-600 to-indigo-900 text-white shadow-[0_0_20px_rgba(59,130,246,0.6)] ring-1 ring-white/25">
                       <Code2 className="h-5 w-5" />
                     </div>
                   </div>
@@ -76,9 +76,9 @@ export const CreatorFooter: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <span
                         aria-hidden="true"
-                        className="h-[2px] w-4 rounded-full bg-gradient-to-l from-red-400 to-red-600/20"
+                        className="h-[2px] w-4 rounded-full bg-gradient-to-l from-sky-400 to-blue-600/20"
                       />
-                      <p className="text-[11px] sm:text-xs font-medium text-red-200/80">
+                      <p className="text-[11px] sm:text-xs font-medium text-blue-200/85">
                         ئەم وێبسایتە دروستکراوە لەلایەن
                       </p>
                     </div>
@@ -92,22 +92,22 @@ export const CreatorFooter: React.FC = () => {
                 </div>
 
                 {/* Hairline divider + Precision Glass Action Links */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:flex items-center gap-2.5 md:pr-5 md:border-r md:border-red-400/20 shrink-0">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:flex items-center gap-2.5 md:pr-5 md:border-r md:border-blue-400/20 shrink-0">
                   <a
                     href={WEBSITE_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="creator-btn-shine group relative overflow-hidden inline-flex items-center justify-between sm:justify-center gap-2.5 rounded-xl border border-red-400/35 bg-white/[0.06] hover:bg-red-600/25 backdrop-blur-md px-3.5 py-2.5 text-xs sm:text-[13px] font-bold text-red-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-all duration-300 hover:-translate-y-0.5 hover:border-red-300/75 hover:shadow-[0_6px_20px_-6px_rgba(239,68,68,0.6)]"
+                    className="creator-btn-shine group relative overflow-hidden inline-flex items-center justify-between sm:justify-center gap-2.5 rounded-xl border border-blue-400/35 bg-white/[0.06] hover:bg-blue-600/25 backdrop-blur-md px-3.5 py-2.5 text-xs sm:text-[13px] font-bold text-blue-50 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-all duration-300 hover:-translate-y-0.5 hover:border-sky-300/75 hover:shadow-[0_6px_20px_-6px_rgba(59,130,246,0.6)]"
                   >
                     <span className="flex items-center gap-2">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-red-500/20 border border-red-400/30 text-red-300 transition-transform duration-300 group-hover:scale-105">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-500/20 border border-blue-400/35 text-sky-300 transition-transform duration-300 group-hover:scale-105">
                         <Globe className="h-3.5 w-3.5 transition-transform duration-300 group-hover:rotate-12" />
                       </span>
                       <span dir="ltr" className="tracking-wide">
                         {WEBSITE_DISPLAY}
                       </span>
                     </span>
-                    <ArrowUpLeft className="h-3.5 w-3.5 text-red-300/90 transition-transform duration-300 group-hover:-translate-x-0.5 group-hover:-translate-y-0.5" />
+                    <ArrowUpLeft className="h-3.5 w-3.5 text-sky-300/90 transition-transform duration-300 group-hover:-translate-x-0.5 group-hover:-translate-y-0.5" />
                   </a>
 
                   <a

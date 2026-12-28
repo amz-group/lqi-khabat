@@ -24,7 +24,6 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PaperFormSheet, type PhotoValidationErrors } from './components/PaperFormSheet';
 import { AdminDashboard } from './components/AdminDashboard';
 import { CreatorFooter } from './components/CreatorFooter';
-import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
 function checkIsAdminRoute(): boolean {
@@ -264,7 +263,6 @@ function AppContent() {
               </div>
 
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <PWAInstallButton variant="header" />
                 <button
                   type="button"
                   onClick={navigateToPublicForm}
@@ -301,7 +299,6 @@ function AppContent() {
               </div>
 
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <PWAInstallButton variant="header" />
                 <button
                   type="button"
                   onClick={() => void handleSafePrint()}
@@ -320,7 +317,6 @@ function AppContent() {
       <main className="print-reset-wrapper flex-1">
         {!isAdminPage ? (
           <div className="print-reset-wrapper py-3 sm:py-8 px-2.5 sm:px-6 pb-6">
-            <PWAInstallButton variant="banner" />
             {submittedRecord ? (
               <div className="print-reset-wrapper max-w-[820px] mx-auto space-y-5">
                 {/* Confirmation Card (hidden on print) */}
