@@ -129,18 +129,18 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
     }
   };
 
-  // Comfortable 44px touch targets & 15px readable text on mobile; compact paper geometry on md+ & print/PDF
+  // 16px font & 46px touch targets on mobile prevent iOS Safari zoom; compact paper geometry on md+ & print/PDF
   const inputBaseClass = isEdit
-    ? 'paper-input-text w-full bg-transparent text-[#111827] text-[15px] sm:text-[13px] md:text-[12px] font-medium px-3 sm:px-2 py-2.5 sm:py-1.5 md:py-[4px] min-h-[44px] sm:min-h-[34px] md:min-h-[28px] focus:outline-none placeholder:text-[#8E95A0] placeholder:font-normal'
-    : 'paper-input-text w-full bg-transparent text-[#111827] text-[13px] md:text-[12px] font-medium px-2 py-1.5 md:py-[4px] min-h-[30px] md:min-h-[26px] flex items-center';
+    ? 'paper-input-text w-full bg-transparent text-[#111827] text-[16px] sm:text-[13px] md:text-[12px] font-medium px-3 sm:px-2 py-2.5 sm:py-1.5 md:py-[4px] min-h-[46px] sm:min-h-[34px] md:min-h-[28px] focus:outline-none placeholder:text-[#8E95A0] placeholder:font-normal'
+    : 'paper-input-text w-full bg-transparent text-[#111827] text-[13.5px] md:text-[12px] font-medium px-2 py-1.5 md:py-[4px] min-h-[30px] md:min-h-[26px] flex items-center';
 
   const boxClass = (field?: keyof MembershipFormData) =>
-    `paper-input-box flex items-center flex-1 min-w-0 ${
+    `paper-input-box flex items-center flex-1 min-w-0 rounded-md sm:rounded-none ${
       field && errors[field] ? 'ring-2 ring-red-600 border-red-600 bg-red-50/40' : ''
     }`;
 
   const labelClass =
-    'paper-field-label text-[13px] sm:text-[12px] font-bold text-[#1A1D21] whitespace-nowrap shrink-0 select-none';
+    'paper-field-label text-[13.5px] sm:text-[12px] font-bold text-[#1A1D21] whitespace-nowrap shrink-0 select-none';
 
   return (
     <div
@@ -149,7 +149,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
       className={
         forcePaperLayout
           ? 'print-a4-sheet paper-force-layout bg-white text-[#1A1D21] mx-auto box-border'
-          : 'print-a4-sheet bg-white text-[#1A1D21] w-full max-w-[820px] mx-auto px-3.5 sm:px-7 py-5 sm:py-6 border border-[#D9DCE1] shadow-[0_2px_16px_rgba(15,23,42,0.06)] rounded-md sm:rounded-none box-border'
+          : 'print-a4-sheet bg-white text-[#1A1D21] w-full max-w-[820px] mx-auto px-3.5 sm:px-7 py-5 sm:py-6 border border-[#D9DCE1] shadow-[0_2px_16px_rgba(15,23,42,0.06)] rounded-xl sm:rounded-none box-border'
       }
     >
       {/* Top Official Header (3-Column Exact Reproduction; clean stacked card on mobile) */}

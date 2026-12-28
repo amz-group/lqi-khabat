@@ -5,6 +5,9 @@
     font-family: 'Vazirmatn', 'IBM Plex Sans Arabic', Tahoma, Arial, sans-serif;
     direction: rtl;
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overscroll-behavior-y: contain;
   }
 
   body {
@@ -12,7 +15,26 @@
     background-color: #f3f4f6;
     color: #1c1e21;
     overflow-x: hidden;
+    min-height: 100dvh;
   }
+
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  label {
+    touch-action: manipulation;
+  }
+}
+
+/* Native-like standalone PWA header & bottom safe area helpers */
+.pwa-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pwa-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .tabular-nums {

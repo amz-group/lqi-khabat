@@ -24,6 +24,8 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { PaperFormSheet, type PhotoValidationErrors } from './components/PaperFormSheet';
 import { AdminDashboard } from './components/AdminDashboard';
 import { CreatorFooter } from './components/CreatorFooter';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 function checkIsAdminRoute(): boolean {
   if (typeof window === 'undefined') return false;
@@ -244,51 +246,71 @@ function AppContent() {
   };
 
   return (
-    <div dir="rtl" className="print-reset-wrapper min-h-screen flex flex-col bg-[#F3F4F6]">
+    <div dir="rtl" className="print-reset-wrapper pwa-safe-bottom min-h-[100dvh] flex flex-col bg-[#F3F4F6]">
       {/* Clean Top Bar (hidden when printing). Admin link is strictly standalone at /admin */}
-      <header className="no-print sticky top-0 z-30 bg-white border-b border-neutral-200">
-        <div className="max-w-[1360px] mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-3">
+      <header className="no-print pwa-safe-top sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-neutral-200">
+        <div className="max-w-[1360px] mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
           {isAdminPage ? (
             <>
-              <div className="text-sm sm:text-base font-bold tracking-tight text-neutral-900 whitespace-nowrap truncate">
-                داشبۆردی ئەدمین
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src="/pwa-192x192.png"
+                  alt=""
+                  className="w-7 h-7 rounded-md border border-neutral-200 object-contain bg-white p-0.5 shrink-0"
+                />
+                <div className="text-sm sm:text-base font-bold tracking-tight text-neutral-900 whitespace-nowrap truncate">
+                  داشبۆردی ئەدمین
+                </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <PWAInstallButton variant="header" />
                 <button
                   type="button"
                   onClick={navigateToPublicForm}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  aria-label="فۆرمی گشتی"
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 sm:py-1.5 text-xs font-semibold text-neutral-700 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  فۆرمی گشتی
+                  <span className="hidden sm:inline">فۆرمی گشتی</span>
                 </button>
                 {user && (
                   <button
                     type="button"
                     onClick={() => void signOutAdmin()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    aria-label="چوونەدەرەوە"
+                    className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 sm:py-1.5 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <LogOut className="w-3.5 h-3.5" />
-                    چوونەدەرەوە
+                    <span className="hidden sm:inline">چوونەدەرەوە</span>
                   </button>
                 )}
               </div>
             </>
           ) : (
             <>
-              <div className="text-sm sm:text-base font-bold tracking-tight text-neutral-900 whitespace-nowrap truncate">
-                فۆرمی ئەندامگیری
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src="/pwa-192x192.png"
+                  alt=""
+                  className="w-7 h-7 rounded-md border border-neutral-200 object-contain bg-white p-0.5 shrink-0"
+                />
+                <div className="text-sm sm:text-base font-bold tracking-tight text-neutral-900 whitespace-nowrap truncate">
+                  فۆرمی ئەندامگیری
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => void handleSafePrint()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                پرینتکردن
-              </button>
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <PWAInstallButton variant="header" />
+                <button
+                  type="button"
+                  onClick={() => void handleSafePrint()}
+                  className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  پرینتکردن
+                </button>
+              </div>
             </>
           )}
         </div>
@@ -297,7 +319,8 @@ function AppContent() {
       {/* Main Content */}
       <main className="print-reset-wrapper flex-1">
         {!isAdminPage ? (
-          <div className="print-reset-wrapper py-4 sm:py-8 px-2.5 sm:px-6 pb-8">
+          <div className="print-reset-wrapper py-3 sm:py-8 px-2.5 sm:px-6 pb-6">
+            <PWAInstallButton variant="banner" />
             {submittedRecord ? (
               <div className="print-reset-wrapper max-w-[820px] mx-auto space-y-5">
                 {/* Confirmation Card (hidden on print) */}
@@ -461,6 +484,9 @@ function AppContent() {
 
       {/* Animated Creator Credit Footer (hidden on print so A4 paper stays 1-to-1) */}
       <CreatorFooter />
+
+      {/* Offline Status Toast (hidden on print) */}
+      <OfflineIndicator />
     </div>
   );
 }
