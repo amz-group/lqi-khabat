@@ -156,16 +156,33 @@ function validateFallbackSubmissionInput(input: CreateFallbackSubmissionInput): 
     ['nationalIdNumber', sanitized.nationalIdNumber],
     ['birthDate', sanitized.birthDate],
     ['mobileNumber', sanitized.mobileNumber],
-    ['universityInstitute', sanitized.universityInstitute],
-    ['college', sanitized.college],
-    ['department', sanitized.department],
-    ['stage', sanitized.stage],
-    ['school', sanitized.school],
+    ['educationLevel', sanitized.educationLevel],
     ['city', sanitized.city],
     ['district', sanitized.district],
     ['branch', sanitized.branch],
     ['area', sanitized.area],
   ];
+
+  if (sanitized.educationLevel === 'قوتابخانە') {
+    mandatoryStrings.push(['school', sanitized.school], ['stage', sanitized.stage]);
+  } else if (sanitized.educationLevel === 'دیپلۆم') {
+    mandatoryStrings.push(
+      ['universityInstitute', sanitized.universityInstitute],
+      ['department', sanitized.department],
+      ['stage', sanitized.stage]
+    );
+  } else if (
+    sanitized.educationLevel === 'بەکالۆریۆس' ||
+    sanitized.educationLevel === 'ماستەر' ||
+    sanitized.educationLevel === 'دکتۆرا'
+  ) {
+    mandatoryStrings.push(
+      ['universityInstitute', sanitized.universityInstitute],
+      ['college', sanitized.college],
+      ['department', sanitized.department],
+      ['stage', sanitized.stage]
+    );
+  }
 
   for (const [field, value] of mandatoryStrings) {
     if (!value || value.length === 0 || value.length > FIELD_MAX_LENGTHS[field]) {
@@ -297,6 +314,7 @@ export async function createFallbackSubmission(
         gender: validated.sanitized.gender,
         maritalStatus: validated.sanitized.maritalStatus,
         familyMembersCount: validated.sanitized.familyMembersCount,
+        educationLevel: validated.sanitized.educationLevel,
         universityInstitute: validated.sanitized.universityInstitute,
         college: validated.sanitized.college,
         department: validated.sanitized.department,

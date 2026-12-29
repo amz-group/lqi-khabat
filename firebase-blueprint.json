@@ -19,6 +19,10 @@
         "gender": { "type": "string", "enum": ["", "نێر", "مێ"] },
         "maritalStatus": { "type": "string", "enum": ["", "سەڵت", "خێزاندار"] },
         "familyMembersCount": { "type": "string", "maxLength": 20 },
+        "educationLevel": {
+          "type": "string",
+          "enum": ["", "قوتابخانە", "دیپلۆم", "بەکالۆریۆس", "ماستەر", "دکتۆرا", "بێ بڕوانامە"]
+        },
         "universityInstitute": { "type": "string", "maxLength": 140 },
         "college": { "type": "string", "maxLength": 140 },
         "department": { "type": "string", "maxLength": 140 },

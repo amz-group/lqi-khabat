@@ -111,8 +111,34 @@ function AppContent() {
     field: K,
     value: MembershipFormData[K]
   ) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
-    if (fieldErrors[field]) {
+    setFormData((prev) => {
+      if (field === 'educationLevel') {
+        const lvl = value as MembershipFormData['educationLevel'];
+        return {
+          ...prev,
+          educationLevel: lvl,
+          universityInstitute: lvl === 'قوتابخانە' || lvl === 'بێ بڕوانامە' ? '' : prev.universityInstitute,
+          college:
+            lvl === 'قوتابخانە' || lvl === 'دیپلۆم' || lvl === 'بێ بڕوانامە' ? '' : prev.college,
+          department: lvl === 'قوتابخانە' || lvl === 'بێ بڕوانامە' ? '' : prev.department,
+          stage: lvl === 'بێ بڕوانامە' ? '' : prev.stage,
+          school: lvl !== 'قوتابخانە' ? '' : prev.school,
+        };
+      }
+      return { ...prev, [field]: value };
+    });
+    if (field === 'educationLevel') {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next.educationLevel;
+        delete next.universityInstitute;
+        delete next.college;
+        delete next.department;
+        delete next.stage;
+        delete next.school;
+        return next;
+      });
+    } else if (fieldErrors[field]) {
       setFieldErrors((prev) => {
         const next = { ...prev };
         delete next[field];
@@ -198,11 +224,7 @@ function AppContent() {
       { key: 'mobileNumber', label: 'ژ.مۆبایل' },
       { key: 'gender', label: 'ڕەگەز' },
       { key: 'maritalStatus', label: 'دۆخی هاوسەرگیری' },
-      { key: 'universityInstitute', label: 'زانکۆ/پەیمانگە' },
-      { key: 'college', label: 'کۆلێژ' },
-      { key: 'department', label: 'بەش' },
-      { key: 'stage', label: 'قۆناغ' },
-      { key: 'school', label: 'قوتابخانە' },
+      { key: 'educationLevel', label: 'ئاستی خوێندن' },
       { key: 'city', label: 'شار' },
       { key: 'district', label: 'قەزا' },
       { key: 'branch', label: 'لق' },
@@ -210,6 +232,30 @@ function AppContent() {
       { key: 'hasPartyBackground', label: 'پاشخانەی حیزبی' },
       { key: 'hasVoterCard', label: 'کارتی دەنگدان' },
     ];
+
+    if (formData.educationLevel === 'قوتابخانە') {
+      requiredChecks.push(
+        { key: 'school', label: 'ناوی قوتابخانە' },
+        { key: 'stage', label: 'قۆناغ / پۆل' }
+      );
+    } else if (formData.educationLevel === 'دیپلۆم') {
+      requiredChecks.push(
+        { key: 'universityInstitute', label: 'پەیمانگە / زانکۆ' },
+        { key: 'department', label: 'بەش' },
+        { key: 'stage', label: 'قۆناغ' }
+      );
+    } else if (
+      formData.educationLevel === 'بەکالۆریۆس' ||
+      formData.educationLevel === 'ماستەر' ||
+      formData.educationLevel === 'دکتۆرا'
+    ) {
+      requiredChecks.push(
+        { key: 'universityInstitute', label: 'زانکۆ/پەیمانگە' },
+        { key: 'college', label: 'کۆلێژ' },
+        { key: 'department', label: 'بەش' },
+        { key: 'stage', label: 'قۆناغ' }
+      );
+    }
 
     const errors: Partial<Record<keyof MembershipFormData, string>> = {};
     const missingLabels: string[] = [];

@@ -3,6 +3,22 @@ import type { Timestamp } from 'firebase/firestore';
 export type GenderOption = '' | 'نێر' | 'مێ';
 export type MaritalStatusOption = '' | 'سەڵت' | 'خێزاندار';
 export type YesNoOption = '' | 'بەڵێ' | 'نەخێر';
+export type EducationLevelOption =
+  | ''
+  | 'قوتابخانە'
+  | 'دیپلۆم'
+  | 'بەکالۆریۆس'
+  | 'ماستەر'
+  | 'دکتۆرا'
+  | 'بێ بڕوانامە';
+export const EDUCATION_LEVEL_OPTIONS: Exclude<EducationLevelOption, ''>[] = [
+  'قوتابخانە',
+  'دیپلۆم',
+  'بەکالۆریۆس',
+  'ماستەر',
+  'دکتۆرا',
+  'بێ بڕوانامە',
+];
 export type SubmissionStatus = 'new' | 'reviewed' | 'approved' | 'rejected';
 
 export interface MembershipFormData {
@@ -19,6 +35,7 @@ export interface MembershipFormData {
   gender: GenderOption;
   maritalStatus: MaritalStatusOption;
   familyMembersCount: string;
+  educationLevel: EducationLevelOption;
   universityInstitute: string;
   college: string;
   department: string;
@@ -85,6 +102,7 @@ export const FIELD_MAX_LENGTHS: Record<keyof MembershipFormData, number> = {
   gender: 20,
   maritalStatus: 20,
   familyMembersCount: 20,
+  educationLevel: 40,
   universityInstitute: 140,
   college: 140,
   department: 140,
@@ -119,6 +137,7 @@ export const EMPTY_FORM_DATA: MembershipFormData = {
   gender: '',
   maritalStatus: '',
   familyMembersCount: '',
+  educationLevel: '',
   universityInstitute: '',
   college: '',
   department: '',
@@ -160,6 +179,11 @@ export function sanitizeFormData(raw: MembershipFormData): MembershipFormData {
       : '';
   const hasVoterCard: YesNoOption =
     raw.hasVoterCard === 'بەڵێ' || raw.hasVoterCard === 'نەخێر' ? raw.hasVoterCard : '';
+  const educationLevel: EducationLevelOption = (
+    EDUCATION_LEVEL_OPTIONS as readonly string[]
+  ).includes(raw.educationLevel)
+    ? (raw.educationLevel as EducationLevelOption)
+    : '';
 
   const branchVal = 'دەوروبەری هەولێر';
   const headerBranchVal = 'دەوروبەری هەولێر';
@@ -173,6 +197,25 @@ export function sanitizeFormData(raw: MembershipFormData): MembershipFormData {
     raw.headerCommittee || raw.representativeCommittee,
     FIELD_MAX_LENGTHS.headerCommittee
   );
+
+  // Keep only the education sub-fields relevant to the chosen KSY education level
+  const isNoDegree = educationLevel === 'بێ بڕوانامە';
+  const isSchool = educationLevel === 'قوتابخانە';
+  const isDiploma = educationLevel === 'دیپلۆم';
+  const isHigherEd =
+    educationLevel === 'بەکالۆریۆس' ||
+    educationLevel === 'ماستەر' ||
+    educationLevel === 'دکتۆرا';
+
+  const universityInstituteVal =
+    isNoDegree || isSchool ? '' : clip(raw.universityInstitute, FIELD_MAX_LENGTHS.universityInstitute);
+  const collegeVal =
+    isNoDegree || isSchool || isDiploma ? '' : clip(raw.college, FIELD_MAX_LENGTHS.college);
+  const departmentVal =
+    isNoDegree || isSchool ? '' : clip(raw.department, FIELD_MAX_LENGTHS.department);
+  const stageVal = isNoDegree ? '' : clip(raw.stage, FIELD_MAX_LENGTHS.stage);
+  const schoolVal =
+    isNoDegree || isDiploma || isHigherEd ? '' : clip(raw.school, FIELD_MAX_LENGTHS.school);
 
   return {
     headerBranch: headerBranchVal,
@@ -188,11 +231,12 @@ export function sanitizeFormData(raw: MembershipFormData): MembershipFormData {
     gender,
     maritalStatus,
     familyMembersCount: clip(raw.familyMembersCount, FIELD_MAX_LENGTHS.familyMembersCount),
-    universityInstitute: clip(raw.universityInstitute, FIELD_MAX_LENGTHS.universityInstitute),
-    college: clip(raw.college, FIELD_MAX_LENGTHS.college),
-    department: clip(raw.department, FIELD_MAX_LENGTHS.department),
-    stage: clip(raw.stage, FIELD_MAX_LENGTHS.stage),
-    school: clip(raw.school, FIELD_MAX_LENGTHS.school),
+    educationLevel,
+    universityInstitute: universityInstituteVal,
+    college: collegeVal,
+    department: departmentVal,
+    stage: stageVal,
+    school: schoolVal,
     city: 'هەولێر',
     district: 'خەبات',
     subdistrict: clip(raw.subdistrict, FIELD_MAX_LENGTHS.subdistrict),

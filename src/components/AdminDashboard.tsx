@@ -219,6 +219,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           sub.headerArea,
           sub.city,
           sub.district,
+          sub.educationLevel,
           sub.universityInstitute,
           sub.school,
           sub.partyIdCode,
