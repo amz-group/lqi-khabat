@@ -196,7 +196,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
         </div>
 
         {/* Center Column: Official Organization Emblem */}
-        <div className="flex justify-center items-center py-0.5 order-1 md:order-2">
+        <div className="paper-header-emblem-wrap flex justify-center items-center py-0.5 order-1 md:order-2">
           <img
             src="/assets/aistudio/OIP_5003a799.webp"
             alt="لۆگۆی یەکێتی قوتابیان و لاوانی دیموکراتی کوردستان"
@@ -1122,192 +1122,203 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
       <SectionRibbon title="بارکردنی وێنە" />
 
       <div className="paper-stack-rows flex flex-col gap-2.5 md:gap-2 flex-1">
-        {/* ID Photo Upload Box */}
-        <div className="paper-photo-row">
-          <label className={`${labelClass} sm:pt-1.5 sm:min-w-[82px]`}>وێنەی ناسنامە:</label>
-          <div
-            data-error-field={photoErrors.idPhotos ? 'true' : undefined}
-            className={`paper-input-box flex-1 min-w-0 px-2.5 py-2 sm:py-1.5 min-h-[42px] flex flex-col justify-center ${
-              photoErrors.idPhotos ? 'ring-2 ring-red-600 border-red-600' : ''
-            }`}
-          >
-            {isEdit && (
-              <input
-                ref={idInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleIdFileSelect}
-                className="hidden"
-              />
-            )}
+        {/* Side-by-Side Row: ID Photo & Personal Photo */}
+        <div className="paper-photos-pair-grid">
+          {/* ID Photo Upload Box */}
+          <div className="paper-photo-card flex flex-col gap-1.5 min-w-0">
+            <label className={labelClass}>وێنەی ناسنامە:</label>
+            <div
+              data-error-field={photoErrors.idPhotos ? 'true' : undefined}
+              className={`paper-input-box flex-1 min-w-0 px-2.5 py-2 sm:py-1.5 min-h-[48px] flex flex-col justify-center ${
+                photoErrors.idPhotos ? 'ring-2 ring-red-600 border-red-600' : ''
+              }`}
+            >
+              {isEdit && (
+                <input
+                  ref={idInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleIdFileSelect}
+                  className="hidden"
+                />
+              )}
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <span
-                className={`text-[#4B5563] leading-snug ${
-                  !isEdit && idPhotos.length > 0 ? 'text-[10px]' : 'text-[11.5px] sm:text-[10.5px]'
-                }`}
-              >
-                تکایە تەنها یەک وێنەی ناسنامە باربکە (زۆرترین قەبارە {MAX_IMAGE_FILE_SIZE_KB} KB)
-              </span>
-              {isEdit && onAddIdPhotos && (
-                <div className="no-print grid grid-cols-2 sm:flex items-center gap-2 sm:gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setCameraModalKind('id_card')}
-                    disabled={compressingKind === 'id_card' || idPhotos.length >= 1}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-[#A97250] text-white border border-[#7D5034] hover:bg-[#915E3F] disabled:opacity-50 disabled:cursor-not-allowed rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                    گرتن بە کامێرا
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => idInputRef.current?.click()}
-                    disabled={compressingKind === 'id_card' || idPhotos.length >= 1}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-white border border-[#2B2F36] text-[#1A1D21] hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                    {compressingKind === 'id_card'
-                      ? 'چاوەڕوانبە...'
-                      : `هەڵبژاردنی وێنە (${Math.min(idPhotos.length, 1)}/1)`}
-                  </button>
+              {isEdit && (
+                <div className="no-print flex flex-col gap-2">
+                  <span className="text-[#4B5563] leading-snug text-[11px] sm:text-[10.5px]">
+                    تکایە تەنها یەک وێنەی ناسنامە باربکە (زۆرترین قەبارە {MAX_IMAGE_FILE_SIZE_KB} KB)
+                  </span>
+                  {onAddIdPhotos && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCameraModalKind('id_card')}
+                        disabled={compressingKind === 'id_card' || idPhotos.length >= 1}
+                        className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 sm:py-1.5 text-[12px] sm:text-[11px] font-semibold bg-[#A97250] text-white border border-[#7D5034] hover:bg-[#915E3F] disabled:opacity-50 disabled:cursor-not-allowed rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Camera className="w-3.5 h-3.5 shrink-0" />
+                        گرتن بە کامێرا
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => idInputRef.current?.click()}
+                        disabled={compressingKind === 'id_card' || idPhotos.length >= 1}
+                        className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 sm:py-1.5 text-[12px] sm:text-[11px] font-semibold bg-white border border-[#2B2F36] text-[#1A1D21] hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                        {compressingKind === 'id_card'
+                          ? 'چاوەڕوانبە...'
+                          : `هەڵبژاردنی وێنە (${Math.min(idPhotos.length, 1)}/1)`}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
+
+              {photoErrors.idPhotos && isEdit && (
+                <p className="no-print mt-1.5 text-[12px] sm:text-[11px] font-semibold text-red-700">
+                  {photoErrors.idPhotos}
+                </p>
+              )}
+
+              {idPhotos.length > 0 ? (
+                <div
+                  className={`paper-id-grid ${isEdit ? 'mt-2' : ''}`}
+                  data-count={Math.min(idPhotos.length, 4)}
+                >
+                  {idPhotos.map((photo, idx) => (
+                    <div
+                      key={photo.id ?? `${photo.fileName}-${idx}`}
+                      className="relative bg-white border border-neutral-400 p-1 flex items-center justify-center overflow-hidden"
+                    >
+                      <img
+                        src={photo.dataUrl}
+                        alt={`وێنەی ناسنامە ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        className="paper-id-photo-img w-full h-[145px] sm:h-[155px] object-contain bg-white"
+                      />
+                      {isEdit && onRemoveIdPhoto && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUploadError('');
+                            onRemoveIdPhoto(idx);
+                          }}
+                          aria-label="سڕینەوەی وێنە"
+                          className="no-print absolute top-1.5 left-1.5 w-7 h-7 sm:w-5 sm:h-5 bg-neutral-900/85 text-white rounded-sm flex items-center justify-center hover:bg-red-700 cursor-pointer"
+                        >
+                          <X className="w-4 h-4 sm:w-3 sm:h-3" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                !isEdit && (
+                  <div className="py-6 text-center text-[11px] text-[#6B7280]">
+                    وێنەی ناسنامە بارنەکراوە
+                  </div>
+                )
+              )}
             </div>
+          </div>
 
-            {photoErrors.idPhotos && isEdit && (
-              <p className="no-print mt-1.5 text-[12px] sm:text-[11px] font-semibold text-red-700">
-                {photoErrors.idPhotos}
-              </p>
-            )}
+          {/* Personal Photo Upload Box */}
+          <div className="paper-photo-card flex flex-col gap-1.5 min-w-0">
+            <label className={labelClass}>وێنەی کەسی:</label>
+            <div
+              data-error-field={photoErrors.personalPhoto ? 'true' : undefined}
+              className={`paper-input-box flex-1 min-w-0 px-2.5 py-2 sm:py-1.5 min-h-[48px] flex flex-col justify-center ${
+                photoErrors.personalPhoto ? 'ring-2 ring-red-600 border-red-600' : ''
+              }`}
+            >
+              {isEdit && (
+                <input
+                  ref={personalInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePersonalFileSelect}
+                  className="hidden"
+                />
+              )}
 
-            {idPhotos.length > 0 && (
-              <div
-                className="paper-id-grid mt-2"
-                data-count={Math.min(idPhotos.length, 4)}
-              >
-                {idPhotos.map((photo, idx) => (
-                  <div
-                    key={photo.id ?? `${photo.fileName}-${idx}`}
-                    className="relative bg-white border border-neutral-400 p-1 flex items-center justify-center overflow-hidden"
-                  >
+              {isEdit && (
+                <div className="no-print flex flex-col gap-2">
+                  <span className="text-[#4B5563] leading-snug text-[11px] sm:text-[10.5px]">
+                    تکایە یەک وێنەی کەسی باربکە ({MAX_IMAGE_FILE_SIZE_KB} KB) - بۆ مێ ئارەزوومەندانەیە
+                  </span>
+                  {onSetPersonalPhoto && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCameraModalKind('personal_photo')}
+                        disabled={compressingKind === 'personal_photo' || Boolean(personalPhoto)}
+                        className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 sm:py-1.5 text-[12px] sm:text-[11px] font-semibold bg-[#A97250] text-white border border-[#7D5034] hover:bg-[#915E3F] disabled:opacity-50 disabled:cursor-not-allowed rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Camera className="w-3.5 h-3.5 shrink-0" />
+                        گرتن بە کامێرا
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => personalInputRef.current?.click()}
+                        disabled={compressingKind === 'personal_photo' || Boolean(personalPhoto)}
+                        className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 sm:py-1.5 text-[12px] sm:text-[11px] font-semibold bg-white border border-[#2B2F36] text-[#1A1D21] hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                        {compressingKind === 'personal_photo'
+                          ? 'چاوەڕوانبە...'
+                          : `هەڵبژاردنی وێنە (${personalPhoto ? 1 : 0}/1)`}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {photoErrors.personalPhoto && isEdit && (
+                <p className="no-print mt-1.5 text-[12px] sm:text-[11px] font-semibold text-red-700">
+                  {photoErrors.personalPhoto}
+                </p>
+              )}
+
+              {personalPhoto ? (
+                <div className={`${isEdit ? 'mt-2' : ''} flex items-center justify-center`}>
+                  <div className="relative bg-white border border-neutral-400 p-1 inline-flex items-center justify-center max-w-full overflow-hidden">
                     <img
-                      src={photo.dataUrl}
-                      alt={`وێنەی ناسنامە ${idx + 1}`}
+                      src={personalPhoto.dataUrl}
+                      alt="وێنەی کەسی"
                       referrerPolicy="no-referrer"
-                      className="paper-id-photo-img w-full h-[135px] sm:h-[145px] object-contain bg-white"
+                      className="paper-personal-photo-img w-auto max-w-full h-[145px] sm:h-[155px] object-contain bg-white"
                     />
-                    {isEdit && onRemoveIdPhoto && (
+                    {isEdit && onSetPersonalPhoto && (
                       <button
                         type="button"
                         onClick={() => {
                           setUploadError('');
-                          onRemoveIdPhoto(idx);
+                          onSetPersonalPhoto(null);
                         }}
-                        aria-label="سڕینەوەی وێنە"
+                        aria-label="سڕینەوەی وێنەی کەسی"
                         className="no-print absolute top-1.5 left-1.5 w-7 h-7 sm:w-5 sm:h-5 bg-neutral-900/85 text-white rounded-sm flex items-center justify-center hover:bg-red-700 cursor-pointer"
                       >
                         <X className="w-4 h-4 sm:w-3 sm:h-3" />
                       </button>
                     )}
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Personal Photo Upload Box */}
-        <div className="paper-photo-row">
-          <label className={`${labelClass} sm:pt-1.5 sm:min-w-[82px]`}>وێنەی کەسی:</label>
-          <div
-            data-error-field={photoErrors.personalPhoto ? 'true' : undefined}
-            className={`paper-input-box flex-1 min-w-0 px-2.5 py-2 sm:py-1.5 min-h-[42px] flex flex-col justify-center ${
-              photoErrors.personalPhoto ? 'ring-2 ring-red-600 border-red-600' : ''
-            }`}
-          >
-            {isEdit && (
-              <input
-                ref={personalInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handlePersonalFileSelect}
-                className="hidden"
-              />
-            )}
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <span
-                className={`text-[#4B5563] leading-snug ${
-                  !isEdit && personalPhoto ? 'text-[10px]' : 'text-[11.5px] sm:text-[10.5px]'
-                }`}
-              >
-                تکایە تەنها یەک وێنەی کەسی ڕوون باربکە (زۆرترین قەبارە {MAX_IMAGE_FILE_SIZE_KB} KB) - بۆ ڕەگەزی مێ ئارەزوومەندانەیە.
-              </span>
-              {isEdit && onSetPersonalPhoto && (
-                <div className="no-print grid grid-cols-2 sm:flex items-center gap-2 sm:gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setCameraModalKind('personal_photo')}
-                    disabled={compressingKind === 'personal_photo' || Boolean(personalPhoto)}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-[#A97250] text-white border border-[#7D5034] hover:bg-[#915E3F] disabled:opacity-50 disabled:cursor-not-allowed rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                    گرتن بە کامێرا
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => personalInputRef.current?.click()}
-                    disabled={compressingKind === 'personal_photo' || Boolean(personalPhoto)}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-white border border-[#2B2F36] text-[#1A1D21] hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                    {compressingKind === 'personal_photo'
-                      ? 'چاوەڕوانبە...'
-                      : `هەڵبژاردنی وێنە (${personalPhoto ? 1 : 0}/1)`}
-                  </button>
                 </div>
+              ) : (
+                !isEdit && (
+                  <div className="py-6 text-center text-[11px] text-[#6B7280]">
+                    وێنەی کەسی بارنەکراوە
+                  </div>
+                )
               )}
             </div>
-
-            {photoErrors.personalPhoto && isEdit && (
-              <p className="no-print mt-1.5 text-[12px] sm:text-[11px] font-semibold text-red-700">
-                {photoErrors.personalPhoto}
-              </p>
-            )}
-
-            {personalPhoto && (
-              <div className="mt-2 flex items-center gap-2">
-                <div className="relative bg-white border border-neutral-400 p-1 inline-flex items-center justify-center">
-                  <img
-                    src={personalPhoto.dataUrl}
-                    alt="وێنەی کەسی"
-                    referrerPolicy="no-referrer"
-                    className="paper-personal-photo-img w-[108px] h-[132px] object-contain bg-white"
-                  />
-                  {isEdit && onSetPersonalPhoto && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUploadError('');
-                        onSetPersonalPhoto(null);
-                      }}
-                      aria-label="سڕینەوەی وێنەی کەسی"
-                      className="no-print absolute top-1.5 left-1.5 w-7 h-7 sm:w-5 sm:h-5 bg-neutral-900/85 text-white rounded-sm flex items-center justify-center hover:bg-red-700 cursor-pointer"
-                    >
-                      <X className="w-4 h-4 sm:w-3 sm:h-3" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
           </div>
         </div>
 
         {uploadError && isEdit && (
           <p
             role="alert"
-            className="no-print text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2 sm:mr-[90px]"
+            className="no-print text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2"
           >
             {uploadError}
           </p>
