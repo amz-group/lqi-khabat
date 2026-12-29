@@ -225,10 +225,11 @@ async function submitToCloudSqlFallback(
   });
 
   let lastError: unknown = null;
+  const retryDelaysMs = [0, 1500, 3000];
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (attempt > 0) {
-      await new Promise((resolve) => setTimeout(resolve, 1200));
+  for (let attempt = 0; attempt < retryDelaysMs.length; attempt += 1) {
+    if (retryDelaysMs[attempt] > 0) {
+      await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
     }
 
     try {
@@ -260,8 +261,9 @@ async function submitToCloudSqlFallback(
         const errBody = (await res.json().catch(() => ({ error: 'Backup storage failed' }))) as {
           error?: string;
         };
-        lastError = new Error(String(errBody.error || `HTTP ${res.status}`));
-        if (res.status >= 500 && attempt === 0) {
+        lastError = new Error(`HTTP ${res.status}: ${String(errBody.error || 'Backup storage failed')}`);
+        console.warn(`Fallback submission attempt ${attempt + 1} failed:`, lastError);
+        if (res.status >= 500 && attempt < retryDelaysMs.length - 1) {
           continue;
         }
         throw new SubmissionUserError(
@@ -279,7 +281,7 @@ async function submitToCloudSqlFallback(
     }
   }
 
-  console.error('Fallback submission failed after retry:', lastError);
+  console.error('Fallback submission failed after retries:', lastError);
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new SubmissionUserError(
       'ئامێرەکەت پەیوەندی بە ئینتەرنێتەوە نییە. تکایە هێڵی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدەوە.'
@@ -288,6 +290,55 @@ async function submitToCloudSqlFallback(
   throw new SubmissionUserError(
     'نەتوانرا فۆرمەکە لەم ساتەدا تۆمار بکرێت. تکایە چەند چرکەیەک چاوەڕوانبە و دووبارە هەوڵ بدەوە.'
   );
+}
+
+async function submitSequentiallyToFirestore(
+  submissionId: string,
+  mobileHash: string,
+  submissionPayload: Record<string, unknown>,
+  attachmentPayloads: Array<{ attId: string; payload: Record<string, unknown> }>
+): Promise<boolean> {
+  const phoneLockRef = doc(db, PHONE_LOCKS_COLLECTION, mobileHash);
+  const submissionRef = doc(db, SUBMISSIONS_COLLECTION, submissionId);
+
+  // Step 1: Claim phoneLock first (uses only standard !exists(), zero existsAfter/getAfter)
+  try {
+    await setDoc(phoneLockRef, {
+      submissionId,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      const verifiedLock = await checkMobileLockedInFirestore(mobileHash);
+      if (verifiedLock.exists) {
+        await mirrorPhoneLockToSql(mobileHash, verifiedLock.submissionId || submissionId);
+        throw new DuplicateMobileError();
+      }
+    }
+    console.warn('Firestore sequential phoneLock create failed:', error);
+    return false;
+  }
+
+  // Step 2: Create submission document (now phoneLock exists, so standard exists()/get() succeeds)
+  try {
+    await setDoc(submissionRef, submissionPayload);
+  } catch (error) {
+    console.warn('Firestore sequential submission create failed:', error);
+    return false;
+  }
+
+  // Step 3: Create attachments (now submission exists, so standard exists()/get() succeeds)
+  for (const item of attachmentPayloads) {
+    try {
+      const attRef = doc(db, SUBMISSIONS_COLLECTION, submissionId, 'attachments', item.attId);
+      await setDoc(attRef, item.payload);
+    } catch (error) {
+      console.warn('Firestore sequential attachment create failed:', error);
+      return false;
+    }
+  }
+
+  return true;
 }
 
 export async function submitMembershipForm(
@@ -341,16 +392,7 @@ export async function submitMembershipForm(
     throw new DuplicateMobileError();
   }
 
-  // Step 1 (Single Atomic Batch): Claim phoneLocks/{mobileHash}, create submissions/{submissionId},
-  // AND write all attachments together so a partial failure NEVER locks a mobile number or loses photos.
-  const phoneLockRef = doc(db, PHONE_LOCKS_COLLECTION, mobileHash);
-  const submissionRef = doc(db, SUBMISSIONS_COLLECTION, submissionId);
-  const batch = writeBatch(db);
-  batch.set(phoneLockRef, {
-    submissionId,
-    createdAt: serverTimestamp(),
-  });
-  batch.set(submissionRef, {
+  const submissionPayload: Record<string, unknown> = {
     ...sanitized,
     mobileHash,
     idPhotoCount: boundedIdPhotos.length,
@@ -358,21 +400,37 @@ export async function submitMembershipForm(
     status: 'new' as SubmissionStatus,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
+  };
+
+  const attachmentPayloads = allAttachments.map((att, idx) => {
+    const attId = generateSafeId(`att${idx}`);
+    const safeFileName = (att.fileName || 'image.jpg').trim().slice(0, 100) || 'image.jpg';
+    return {
+      attId,
+      payload: {
+        submissionId,
+        kind: att.kind,
+        fileName: safeFileName,
+        mimeType: att.mimeType,
+        dataUrl: att.dataUrl,
+        createdAt: serverTimestamp(),
+      } as Record<string, unknown>,
+    };
   });
 
-  for (let idx = 0; idx < allAttachments.length; idx += 1) {
-    const att = allAttachments[idx];
-    const attId = generateSafeId(`att${idx}`);
-    const attRef = doc(db, SUBMISSIONS_COLLECTION, submissionId, 'attachments', attId);
-    const safeFileName = (att.fileName || 'image.jpg').trim().slice(0, 100) || 'image.jpg';
-    batch.set(attRef, {
-      submissionId,
-      kind: att.kind,
-      fileName: safeFileName,
-      mimeType: att.mimeType,
-      dataUrl: att.dataUrl,
-      createdAt: serverTimestamp(),
-    });
+  // Tier 1 (Single Atomic Batch on Firestore): Claim phoneLock, create submission, and write attachments together.
+  const phoneLockRef = doc(db, PHONE_LOCKS_COLLECTION, mobileHash);
+  const submissionRef = doc(db, SUBMISSIONS_COLLECTION, submissionId);
+  const batch = writeBatch(db);
+  batch.set(phoneLockRef, {
+    submissionId,
+    createdAt: serverTimestamp(),
+  });
+  batch.set(submissionRef, submissionPayload);
+
+  for (const item of attachmentPayloads) {
+    const attRef = doc(db, SUBMISSIONS_COLLECTION, submissionId, 'attachments', item.attId);
+    batch.set(attRef, item.payload);
   }
 
   try {
@@ -385,8 +443,22 @@ export async function submitMembershipForm(
         await mirrorPhoneLockToSql(mobileHash, verifiedLock.submissionId || submissionId);
         throw new DuplicateMobileError();
       }
-      // Lock does NOT exist, so this mobile number is NOT a duplicate; seamlessly fail over to Cloud SQL
-      console.warn('Firestore atomic batch rejected while mobile lock was free; failing over to Cloud SQL:', error);
+
+      // Tier 2 (Sequential Firestore Write): If atomic batch hit a rule/existsAfter quirk while lock is free,
+      // write phoneLock -> submission -> attachments sequentially using standard exists()/get() rules.
+      console.warn('Firestore atomic batch rejected while lock was free; retrying sequentially in Firestore:', error);
+      const sequentialOk = await submitSequentiallyToFirestore(
+        submissionId,
+        mobileHash,
+        submissionPayload,
+        attachmentPayloads
+      );
+      if (sequentialOk) {
+        await mirrorPhoneLockToSql(mobileHash, submissionId);
+        return submissionId;
+      }
+
+      // Tier 3: Fail over seamlessly to Cloud SQL PostgreSQL
       return submitToCloudSqlFallback(
         submissionId,
         sanitized,
@@ -399,14 +471,7 @@ export async function submitMembershipForm(
     // fail over seamlessly to Cloud SQL so user submissions are never lost.
     if (isFirestoreCapacityOrFailoverError(error) || error instanceof Error) {
       console.warn('Firestore atomic batch failed; failing over to Cloud SQL:', error);
-      return submitToCloudSqlFallback(
-        submissionId,
-        sanitized,
-        mobileHash,
-        allAttachments
-      );
     }
-
     return submitToCloudSqlFallback(
       submissionId,
       sanitized,

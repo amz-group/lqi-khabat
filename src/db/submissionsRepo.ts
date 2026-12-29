@@ -50,6 +50,32 @@ function isUniqueViolationError(error: unknown): boolean {
   return errObj.code === '23505' || errObj.cause?.code === '23505';
 }
 
+function isTransientSqlError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const errObj = error as { code?: string; message?: string; cause?: { code?: string; message?: string } };
+  const code = String(errObj.code || errObj.cause?.code || '');
+  const msg = String(errObj.message || errObj.cause?.message || '').toLowerCase();
+  if (['57P01', '57P02', '57P03', '08001', '08003', '08006', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ECONNREFUSED'].includes(code)) {
+    return true;
+  }
+  return /connection terminated|econnreset|etimedout|starting up|shutting down|cannot connect|socket/i.test(msg);
+}
+
+async function withTransientSqlRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error instanceof DuplicateMobileSqlError || error instanceof ValidationSqlError || isUniqueViolationError(error)) {
+      throw error;
+    }
+    if (!isTransientSqlError(error)) {
+      throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    return await fn();
+  }
+}
+
 export async function upsertAdminUser(uid: string, email: string): Promise<void> {
   try {
     await db
@@ -94,19 +120,21 @@ export async function isMobileHashLockedInSql(mobileHash: string): Promise<boole
   }
 
   try {
-    const lockRows = await db
-      .select({ mobileHash: phoneLocks.mobileHash })
-      .from(phoneLocks)
-      .where(eq(phoneLocks.mobileHash, cleanHash))
-      .limit(1);
-    if (lockRows.length > 0) return true;
+    return await withTransientSqlRetry(async () => {
+      const lockRows = await db
+        .select({ mobileHash: phoneLocks.mobileHash })
+        .from(phoneLocks)
+        .where(eq(phoneLocks.mobileHash, cleanHash))
+        .limit(1);
+      if (lockRows.length > 0) return true;
 
-    const subRows = await db
-      .select({ id: submissions.id })
-      .from(submissions)
-      .where(eq(submissions.mobileHash, cleanHash))
-      .limit(1);
-    return subRows.length > 0;
+      const subRows = await db
+        .select({ id: submissions.id })
+        .from(submissions)
+        .where(eq(submissions.mobileHash, cleanHash))
+        .limit(1);
+      return subRows.length > 0;
+    });
   } catch (error) {
     console.error('Database phone lock check failed:', error);
     throw new Error('Database query failed. Please try again later.', { cause: error });
@@ -302,7 +330,8 @@ export async function createFallbackSubmission(
   const now = new Date();
 
   try {
-    await db.transaction(async (tx) => {
+    await withTransientSqlRetry(() =>
+      db.transaction(async (tx) => {
       // Atomic write-once phone lock claim inside PostgreSQL transaction
       const existingLock = await tx
         .select({ submissionId: phoneLocks.submissionId })
@@ -379,7 +408,8 @@ export async function createFallbackSubmission(
           }))
         );
       }
-    });
+      })
+    );
 
     return validated.id;
   } catch (error) {
