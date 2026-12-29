@@ -361,6 +361,7 @@ function mapRawRowToRecord(
     maritalStatus: (data.maritalStatus ?? '') as SubmissionRecord['maritalStatus'],
     familyMembersCount: String(data.familyMembersCount ?? ''),
     educationLevel: (data.educationLevel ?? '') as SubmissionRecord['educationLevel'],
+    diplomaDuration: (data.diplomaDuration ?? '') as SubmissionRecord['diplomaDuration'],
     universityInstitute: String(data.universityInstitute ?? ''),
     college: String(data.college ?? ''),
     department: String(data.department ?? ''),

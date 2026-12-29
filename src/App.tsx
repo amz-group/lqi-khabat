@@ -117,11 +117,12 @@ function AppContent() {
         return {
           ...prev,
           educationLevel: lvl,
+          diplomaDuration: lvl !== 'دیپلۆم' ? '' : prev.diplomaDuration,
           universityInstitute: lvl === 'قوتابخانە' || lvl === 'بێ بڕوانامە' ? '' : prev.universityInstitute,
           college:
             lvl === 'قوتابخانە' || lvl === 'دیپلۆم' || lvl === 'بێ بڕوانامە' ? '' : prev.college,
           department: lvl === 'قوتابخانە' || lvl === 'بێ بڕوانامە' ? '' : prev.department,
-          stage: lvl === 'بێ بڕوانامە' ? '' : prev.stage,
+          stage: lvl === 'بێ بڕوانامە' || lvl === 'قوتابخانە' ? '' : prev.stage,
           school: lvl !== 'قوتابخانە' ? '' : prev.school,
         };
       }
@@ -139,6 +140,7 @@ function AppContent() {
       setFieldErrors((prev) => {
         const next = { ...prev };
         delete next.educationLevel;
+        delete next.diplomaDuration;
         delete next.universityInstitute;
         delete next.college;
         delete next.department;
@@ -242,14 +244,12 @@ function AppContent() {
     ];
 
     if (formData.educationLevel === 'قوتابخانە') {
-      requiredChecks.push(
-        { key: 'school', label: 'ناوی قوتابخانە' },
-        { key: 'stage', label: 'قۆناغ / پۆل' }
-      );
+      requiredChecks.push({ key: 'school', label: 'ناوی قوتابخانە' });
     } else if (formData.educationLevel === 'دیپلۆم') {
       requiredChecks.push(
         { key: 'universityInstitute', label: 'پەیمانگە / زانکۆ' },
         { key: 'department', label: 'بەش' },
+        { key: 'diplomaDuration', label: 'ماوەی بەرنامە (ساڵ)' },
         { key: 'stage', label: 'قۆناغ' }
       );
     } else if (
@@ -372,7 +372,7 @@ function AppContent() {
     <div dir="rtl" className="print-reset-wrapper pwa-safe-bottom min-h-[100dvh] flex flex-col bg-[#F3F4F6]">
       {/* Clean Top Bar (hidden when printing). Admin link is strictly standalone at /admin */}
       <header className="no-print pwa-safe-top sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-neutral-200">
-        <div className="max-w-[1360px] mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
+        <div className="max-w-[1360px] mx-auto px-3 sm:px-6 min-h-14 py-2 flex items-center justify-between gap-2">
           {isAdminPage ? (
             <>
               <div className="flex items-center gap-2 min-w-0">
@@ -417,20 +417,9 @@ function AppContent() {
                   alt=""
                   className="w-7 h-7 rounded-md border border-neutral-200 object-contain bg-white p-0.5 shrink-0"
                 />
-                <div className="text-sm sm:text-base font-bold tracking-tight text-neutral-900 whitespace-nowrap truncate">
-                  فۆرمی ئەندامگیری
+                <div className="text-xs sm:text-sm md:text-base font-bold tracking-tight text-neutral-900 leading-snug">
+                  فۆرمی ئەندامگیری - یەکێتی قوتابیان و لاوانی دیموکراتی کوردستان - ناوچە: خەبات
                 </div>
-              </div>
-
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void handleSafePrint()}
-                  className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  پرینتکردن
-                </button>
               </div>
             </>
           )}

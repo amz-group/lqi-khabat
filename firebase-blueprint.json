@@ -23,6 +23,10 @@
           "type": "string",
           "enum": ["", "قوتابخانە", "دیپلۆم", "بەکالۆریۆس", "ماستەر", "دکتۆرا", "بێ بڕوانامە"]
         },
+        "diplomaDuration": {
+          "type": "string",
+          "enum": ["", "٢", "٥"]
+        },
         "universityInstitute": { "type": "string", "maxLength": 140 },
         "college": { "type": "string", "maxLength": 140 },
         "department": { "type": "string", "maxLength": 140 },

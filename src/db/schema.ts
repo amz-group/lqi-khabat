@@ -37,6 +37,7 @@ export const submissions = pgTable(
     maritalStatus: text('marital_status').notNull(),
     familyMembersCount: text('family_members_count').notNull().default(''),
     educationLevel: text('education_level').notNull().default(''),
+    diplomaDuration: text('diploma_duration').notNull().default(''),
     universityInstitute: text('university_institute').notNull().default(''),
     college: text('college').notNull().default(''),
     department: text('department').notNull().default(''),

@@ -164,11 +164,12 @@ function validateFallbackSubmissionInput(input: CreateFallbackSubmissionInput): 
   ];
 
   if (sanitized.educationLevel === 'قوتابخانە') {
-    mandatoryStrings.push(['school', sanitized.school], ['stage', sanitized.stage]);
+    mandatoryStrings.push(['school', sanitized.school]);
   } else if (sanitized.educationLevel === 'دیپلۆم') {
     mandatoryStrings.push(
       ['universityInstitute', sanitized.universityInstitute],
       ['department', sanitized.department],
+      ['diplomaDuration', sanitized.diplomaDuration],
       ['stage', sanitized.stage]
     );
   } else if (
@@ -320,6 +321,7 @@ export async function createFallbackSubmission(
         maritalStatus: validated.sanitized.maritalStatus,
         familyMembersCount: validated.sanitized.familyMembersCount,
         educationLevel: validated.sanitized.educationLevel,
+        diplomaDuration: validated.sanitized.diplomaDuration,
         universityInstitute: validated.sanitized.universityInstitute,
         college: validated.sanitized.college,
         department: validated.sanitized.department,

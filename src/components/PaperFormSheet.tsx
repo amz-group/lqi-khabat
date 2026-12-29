@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { AlertTriangle, Camera, CheckCircle2, Upload, X } from 'lucide-react';
 import {
   ACTIVITY_GROUP_OPTIONS,
+  DIPLOMA_DURATION_OPTIONS,
   EDUCATION_LEVEL_OPTIONS,
   FIELD_MAX_LENGTHS,
   REPRESENTATIVE_SCHOOL_OPTIONS,
@@ -600,84 +601,97 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
               بژاردەی «بێ بڕوانامە» دیاریکرا؛ هیچ خانەیەکی دیکەی خوێندن پێویست نییە.
             </div>
           ) : data.educationLevel === 'قوتابخانە' ? (
-            <div className="paper-grid-2">
-              <div className="paper-field-row">
-                <label className={labelClass}>ناوی قوتابخانە:</label>
-                <div className={boxClass('school')}>
-                  <input
-                    type="text"
-                    value={data.school}
-                    maxLength={FIELD_MAX_LENGTHS.school}
-                    onChange={(e) => handleField('school', e.target.value)}
-                    placeholder="ناوی قوتابخانە بنووسە"
-                    className={inputBaseClass}
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="paper-field-row">
-                <label className={labelClass}>قۆناغ / پۆل:</label>
-                <div className={boxClass('stage')}>
-                  <input
-                    type="text"
-                    value={data.stage}
-                    maxLength={FIELD_MAX_LENGTHS.stage}
-                    onChange={(e) => handleField('stage', e.target.value)}
-                    placeholder="وەک: پۆلی ٩، پۆلی ١٢"
-                    className={`${inputBaseClass} text-center`}
-                    required
-                  />
-                </div>
+            <div className="paper-field-row">
+              <label className={labelClass}>ناوی قوتابخانە:</label>
+              <div className={boxClass('school')}>
+                <input
+                  type="text"
+                  value={data.school}
+                  maxLength={FIELD_MAX_LENGTHS.school}
+                  onChange={(e) => handleField('school', e.target.value)}
+                  placeholder="ناوی قوتابخانە بنووسە"
+                  className={inputBaseClass}
+                  required
+                />
               </div>
             </div>
           ) : data.educationLevel === 'دیپلۆم' ? (
-            <div className="paper-grid-3-edu">
-              <div className="paper-field-row">
-                <label className={labelClass}>پەیمانگە / زانکۆ:</label>
-                <div className={boxClass('universityInstitute')}>
-                  <input
-                    type="text"
-                    value={data.universityInstitute}
-                    maxLength={FIELD_MAX_LENGTHS.universityInstitute}
-                    onChange={(e) => handleField('universityInstitute', e.target.value)}
-                    placeholder="ناوی پەیمانگە یان زانکۆ"
-                    className={inputBaseClass}
-                    required
-                  />
+            <>
+              <div className="paper-grid-2">
+                <div className="paper-field-row">
+                  <label className={labelClass}>پەیمانگە / زانکۆ:</label>
+                  <div className={boxClass('universityInstitute')}>
+                    <input
+                      type="text"
+                      value={data.universityInstitute}
+                      maxLength={FIELD_MAX_LENGTHS.universityInstitute}
+                      onChange={(e) => handleField('universityInstitute', e.target.value)}
+                      placeholder="ناوی پەیمانگە یان زانکۆ"
+                      className={inputBaseClass}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="paper-field-row">
+                  <label className={labelClass}>بەش:</label>
+                  <div className={boxClass('department')}>
+                    <input
+                      type="text"
+                      value={data.department}
+                      maxLength={FIELD_MAX_LENGTHS.department}
+                      onChange={(e) => handleField('department', e.target.value)}
+                      placeholder="ناوی بەش"
+                      className={inputBaseClass}
+                      required
+                    />
+                  </div>
                 </div>
               </div>
 
-              <div className="paper-field-row">
-                <label className={labelClass}>قۆناغ:</label>
-                <div className={boxClass('stage')}>
-                  <input
-                    type="text"
-                    value={data.stage}
-                    maxLength={FIELD_MAX_LENGTHS.stage}
-                    onChange={(e) => handleField('stage', e.target.value)}
-                    placeholder="قۆناغی ١، ٢ یان دەرچوو"
-                    className={`${inputBaseClass} text-center`}
-                    required
-                  />
+              <div className="paper-grid-2">
+                <div className="paper-field-row">
+                  <label className={labelClass}>ماوەی بەرنامە (ساڵ):</label>
+                  <div className={boxClass('diplomaDuration')}>
+                    <select
+                      value={data.diplomaDuration}
+                      onChange={(e) =>
+                        handleField(
+                          'diplomaDuration',
+                          e.target.value as MembershipFormData['diplomaDuration']
+                        )
+                      }
+                      className={`${inputBaseClass} text-center cursor-pointer ${
+                        !data.diplomaDuration ? 'text-[#8E95A0]' : 'text-[#111827]'
+                      }`}
+                      required
+                    >
+                      <option value="">هەڵبژێرە...</option>
+                      {DIPLOMA_DURATION_OPTIONS.map((yr) => (
+                        <option key={yr} value={yr}>
+                          {yr}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-              </div>
 
-              <div className="paper-field-row">
-                <label className={labelClass}>بەش:</label>
-                <div className={boxClass('department')}>
-                  <input
-                    type="text"
-                    value={data.department}
-                    maxLength={FIELD_MAX_LENGTHS.department}
-                    onChange={(e) => handleField('department', e.target.value)}
-                    placeholder="ناوی بەش"
-                    className={inputBaseClass}
-                    required
-                  />
+                <div className="paper-field-row">
+                  <label className={labelClass}>قۆناغ:</label>
+                  <div className={boxClass('stage')}>
+                    <input
+                      type="text"
+                      value={data.stage}
+                      maxLength={FIELD_MAX_LENGTHS.stage}
+                      onChange={(e) => handleField('stage', e.target.value)}
+                      placeholder="قۆناغی ١، ٢ یان دەرچوو"
+                      className={`${inputBaseClass} text-center`}
+                      required
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
+            </>
           ) : (
             <>
               <div className="paper-grid-edu-top">
@@ -780,12 +794,23 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   </div>
                 </div>
 
-                <div className="paper-field-row">
-                  <label className={labelClass}>قوتابخانە:</label>
-                  <div className={boxClass('school')}>
-                    <div className={inputBaseClass}>{data.school}</div>
+                {data.educationLevel === 'دیپلۆم' || data.diplomaDuration ? (
+                  <div className="paper-field-row">
+                    <label className={labelClass}>ماوەی بەرنامە (ساڵ):</label>
+                    <div className={boxClass('diplomaDuration')}>
+                      <div className={`${inputBaseClass} justify-center text-center`}>
+                        {data.diplomaDuration ? `${data.diplomaDuration} ساڵ` : ''}
+                      </div>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="paper-field-row">
+                    <label className={labelClass}>قوتابخانە:</label>
+                    <div className={boxClass('school')}>
+                      <div className={inputBaseClass}>{data.school}</div>
+                    </div>
+                  </div>
+                )}
               </div>
             </>
           )

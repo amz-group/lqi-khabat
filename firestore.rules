@@ -60,7 +60,7 @@ service cloud.firestore {
         'headerBranch', 'headerArea', 'headerCommittee',
         'firstName', 'fatherName', 'grandfatherName', 'greatGrandfatherName',
         'nationalIdNumber', 'birthDate', 'mobileNumber', 'mobileHash', 'gender', 'maritalStatus', 'familyMembersCount',
-        'educationLevel', 'universityInstitute', 'college', 'department', 'stage', 'school',
+        'educationLevel', 'diplomaDuration', 'universityInstitute', 'college', 'department', 'stage', 'school',
         'city', 'district', 'subdistrict', 'neighborhoodVillage',
         'secretariatOffice', 'branch', 'area', 'representativeCommittee',
         'hasPartyBackground', 'partyBackgroundDetails', 'hasVoterCard', 'partyIdCode',
@@ -81,6 +81,7 @@ service cloud.firestore {
       && data.maritalStatus in ['', 'سەڵت', 'خێزاندار']
       && validStr(data.familyMembersCount, 0, 20)
       && (!('educationLevel' in data) || data.educationLevel in ['', 'قوتابخانە', 'دیپلۆم', 'بەکالۆریۆس', 'ماستەر', 'دکتۆرا', 'بێ بڕوانامە'])
+      && (!('diplomaDuration' in data) || data.diplomaDuration in ['', '٢', '٥'])
       && validStr(data.universityInstitute, 0, 140)
       && validStr(data.college, 0, 140)
       && validStr(data.department, 0, 140)
@@ -129,8 +130,15 @@ service cloud.firestore {
         && data.educationLevel in ['قوتابخانە', 'دیپلۆم', 'بەکالۆریۆس', 'ماستەر', 'دکتۆرا', 'بێ بڕوانامە']
         && (
           data.educationLevel == 'بێ بڕوانامە'
-          || (data.educationLevel == 'قوتابخانە' && data.school.size() >= 1 && data.stage.size() >= 1)
-          || (data.educationLevel == 'دیپلۆم' && data.universityInstitute.size() >= 1 && data.department.size() >= 1 && data.stage.size() >= 1)
+          || (data.educationLevel == 'قوتابخانە' && data.school.size() >= 1)
+          || (
+            data.educationLevel == 'دیپلۆم'
+            && data.universityInstitute.size() >= 1
+            && data.department.size() >= 1
+            && 'diplomaDuration' in data
+            && data.diplomaDuration in ['٢', '٥']
+            && data.stage.size() >= 1
+          )
           || (
             data.educationLevel in ['بەکالۆریۆس', 'ماستەر', 'دکتۆرا']
             && data.universityInstitute.size() >= 1

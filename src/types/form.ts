@@ -20,6 +20,9 @@ export const EDUCATION_LEVEL_OPTIONS: Exclude<EducationLevelOption, ''>[] = [
   'بێ بڕوانامە',
 ];
 
+export type DiplomaDurationOption = '' | '٢' | '٥';
+export const DIPLOMA_DURATION_OPTIONS: Exclude<DiplomaDurationOption, ''>[] = ['٢', '٥'];
+
 export const REPRESENTATIVE_SCHOOL_OPTIONS: readonly string[] = [
   'قوتابخانەی دواناوەندی دوارۆژی تێکەلاو',
   'قوتابخانەی کۆرازی کوران',
@@ -64,6 +67,7 @@ export interface MembershipFormData {
   maritalStatus: MaritalStatusOption;
   familyMembersCount: string;
   educationLevel: EducationLevelOption;
+  diplomaDuration: DiplomaDurationOption;
   universityInstitute: string;
   college: string;
   department: string;
@@ -131,6 +135,7 @@ export const FIELD_MAX_LENGTHS: Record<keyof MembershipFormData, number> = {
   maritalStatus: 20,
   familyMembersCount: 20,
   educationLevel: 40,
+  diplomaDuration: 10,
   universityInstitute: 140,
   college: 140,
   department: 140,
@@ -166,6 +171,7 @@ export const EMPTY_FORM_DATA: MembershipFormData = {
   maritalStatus: '',
   familyMembersCount: '',
   educationLevel: '',
+  diplomaDuration: '',
   universityInstitute: '',
   college: '',
   department: '',
@@ -235,13 +241,17 @@ export function sanitizeFormData(raw: MembershipFormData): MembershipFormData {
     educationLevel === 'ماستەر' ||
     educationLevel === 'دکتۆرا';
 
+  const diplomaDurationVal: DiplomaDurationOption =
+    isDiploma && (raw.diplomaDuration === '٢' || raw.diplomaDuration === '٥')
+      ? raw.diplomaDuration
+      : '';
   const universityInstituteVal =
     isNoDegree || isSchool ? '' : clip(raw.universityInstitute, FIELD_MAX_LENGTHS.universityInstitute);
   const collegeVal =
     isNoDegree || isSchool || isDiploma ? '' : clip(raw.college, FIELD_MAX_LENGTHS.college);
   const departmentVal =
     isNoDegree || isSchool ? '' : clip(raw.department, FIELD_MAX_LENGTHS.department);
-  const stageVal = isNoDegree ? '' : clip(raw.stage, FIELD_MAX_LENGTHS.stage);
+  const stageVal = isNoDegree || isSchool ? '' : clip(raw.stage, FIELD_MAX_LENGTHS.stage);
   const schoolVal =
     isNoDegree || isDiploma || isHigherEd ? '' : clip(raw.school, FIELD_MAX_LENGTHS.school);
 
@@ -260,6 +270,7 @@ export function sanitizeFormData(raw: MembershipFormData): MembershipFormData {
     maritalStatus,
     familyMembersCount: clip(raw.familyMembersCount, FIELD_MAX_LENGTHS.familyMembersCount),
     educationLevel,
+    diplomaDuration: diplomaDurationVal,
     universityInstitute: universityInstituteVal,
     college: collegeVal,
     department: departmentVal,

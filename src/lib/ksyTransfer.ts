@@ -86,6 +86,8 @@ export function getQuickCopyFields(sub: SubmissionRecord): Array<{ label: string
     { label: 'ڕەگەز', value: sub.gender },
     { label: 'دۆخی هاوسەرگیری', value: sub.maritalStatus },
     { label: 'ژ.ئەندامانی خێزان', value: sub.familyMembersCount },
+    { label: 'ئاستی خوێندن', value: sub.educationLevel },
+    { label: 'ماوەی بەرنامە (ساڵ)', value: sub.diplomaDuration ? `${sub.diplomaDuration} ساڵ` : '' },
     { label: 'زانکۆ/پەیمانگە', value: sub.universityInstitute },
     { label: 'کۆلێژ', value: sub.college },
     { label: 'بەش', value: sub.department },
