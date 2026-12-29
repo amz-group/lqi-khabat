@@ -26,8 +26,27 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
 
-  // Allow up to 4MB JSON payload for failover submissions with compressed photos
-  app.use('/api', express.json({ limit: '4mb' }));
+  // Allow up to 8MB JSON payload for failover submissions with compressed photos
+  app.use('/api', express.json({ limit: '8mb' }));
+  app.use(
+    '/api',
+    (
+      err: { status?: number; type?: string; message?: string },
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (err?.type === 'entity.too.large' || err?.status === 413) {
+        res.status(413).json({ error: 'Payload too large' });
+        return;
+      }
+      if (err?.status === 400) {
+        res.status(400).json({ error: 'Invalid JSON request body' });
+        return;
+      }
+      next(err);
+    }
+  );
   app.use('/api', (_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store');
@@ -105,9 +124,11 @@ async function startServer() {
         return;
       }
       if (error instanceof ValidationSqlError) {
+        console.warn('Fallback submission rejected by validation:', error.message);
         res.status(400).json({ error: error.message });
         return;
       }
+      console.error('Fallback submission unexpected error:', error);
       res.status(500).json({ error: 'Failed to store submission in backup database.' });
     }
   });

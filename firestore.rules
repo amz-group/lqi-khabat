@@ -115,10 +115,10 @@ service cloud.firestore {
         && 'mobileHash' in data
         && isValidPhoneHash(data.mobileHash)
         && (
-          (exists(/databases/$(database)/documents/phoneLocks/$(data.mobileHash))
-            && get(/databases/$(database)/documents/phoneLocks/$(data.mobileHash)).data.submissionId == submissionId)
-          || (existsAfter(/databases/$(database)/documents/phoneLocks/$(data.mobileHash))
+          (existsAfter(/databases/$(database)/documents/phoneLocks/$(data.mobileHash))
             && getAfter(/databases/$(database)/documents/phoneLocks/$(data.mobileHash)).data.submissionId == submissionId)
+          || (exists(/databases/$(database)/documents/phoneLocks/$(data.mobileHash))
+            && get(/databases/$(database)/documents/phoneLocks/$(data.mobileHash)).data.submissionId == submissionId)
         )
         && data.grandfatherName.size() >= 1
         && data.greatGrandfatherName.size() >= 1
@@ -238,13 +238,17 @@ service cloud.firestore {
         allow get: if isSignedIn() && isValidId(submissionId) && isValidId(attachmentId) && isAdmin();
         allow list: if isSignedIn() && isAdmin();
 
-        // Attachment can only be created right after its parent submission is created (within 5-minute window)
+        // Attachment can be created atomically in the submission batch or right after (within 5-minute window)
         allow create: if isValidId(submissionId)
           && isValidId(attachmentId)
           && isValidAttachment(incoming(), submissionId)
           && incoming().createdAt == request.time
-          && exists(/databases/$(database)/documents/submissions/$(submissionId))
-          && get(/databases/$(database)/documents/submissions/$(submissionId)).data.createdAt >= request.time - duration.value(5, 'm');
+          && (
+            (existsAfter(/databases/$(database)/documents/submissions/$(submissionId))
+              && getAfter(/databases/$(database)/documents/submissions/$(submissionId)).data.createdAt == request.time)
+            || (exists(/databases/$(database)/documents/submissions/$(submissionId))
+              && get(/databases/$(database)/documents/submissions/$(submissionId)).data.createdAt >= request.time - duration.value(5, 'm'))
+          );
 
         allow update: if false;
         allow delete: if isSignedIn() && isValidId(submissionId) && isValidId(attachmentId) && isAdmin();

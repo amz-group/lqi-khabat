@@ -92,7 +92,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
       return;
     }
 
-    if (!file.type.startsWith('image/')) {
+    if (file.type && !file.type.startsWith('image/')) {
       setUploadError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
       e.target.value = '';
       return;
@@ -110,8 +110,12 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
     try {
       const compressed = await compressImageFile(file, 'id_card', 1100);
       onAddIdPhotos([compressed]);
-    } catch {
-      setUploadError('کێشەیەک لە بارکردنی وێنەدا ڕوویدا، تکایە وێنەیەکی تر تاقی بکەوە.');
+    } catch (err) {
+      setUploadError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'کێشەیەک لە بارکردنی وێنەدا ڕوویدا، تکایە وێنەیەکی تر تاقی بکەوە.'
+      );
     } finally {
       setCompressingKind(null);
       e.target.value = '';
@@ -129,7 +133,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
       return;
     }
 
-    if (!file.type.startsWith('image/')) {
+    if (file.type && !file.type.startsWith('image/')) {
       setUploadError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
       e.target.value = '';
       return;
@@ -147,8 +151,12 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
     try {
       const compressed = await compressImageFile(file, 'personal_photo', 760);
       onSetPersonalPhoto(compressed);
-    } catch {
-      setUploadError('کێشەیەک لە بارکردنی وێنەی کەسیدا ڕوویدا.');
+    } catch (err) {
+      setUploadError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'کێشەیەک لە بارکردنی وێنەی کەسیدا ڕوویدا.'
+      );
     } finally {
       setCompressingKind(null);
       e.target.value = '';

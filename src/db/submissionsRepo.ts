@@ -383,7 +383,7 @@ export async function createFallbackSubmission(
 
     return validated.id;
   } catch (error) {
-    if (isUniqueViolationError(error)) {
+    if (error instanceof DuplicateMobileSqlError || isUniqueViolationError(error)) {
       throw new DuplicateMobileSqlError();
     }
     console.error('Fallback submission transaction failed:', error);

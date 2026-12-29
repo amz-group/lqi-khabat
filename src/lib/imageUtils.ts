@@ -4,8 +4,80 @@ import type { LocalAttachmentDraft } from '../types/form';
 export const MAX_IMAGE_FILE_SIZE_KB = 5100;
 export const MAX_IMAGE_FILE_SIZE_BYTES = MAX_IMAGE_FILE_SIZE_KB * 1024;
 
-// Safely below the 450,000-character Firestore rule ceiling while preserving crisp print clarity
-const MAX_DATA_URL_LENGTH = 360000;
+// Safely below the 450,000-character Firestore & Cloud SQL ceiling while preserving crisp print clarity
+const DEFAULT_MAX_DATA_URL_LENGTH = 320000;
+const HARD_MAX_DATA_URL_LENGTH = 430000;
+
+function extractAllowedMimeType(dataUrl: string): LocalAttachmentDraft['mimeType'] {
+  const match = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,/i);
+  if (match) {
+    return match[1].toLowerCase() as LocalAttachmentDraft['mimeType'];
+  }
+  return 'image/jpeg';
+}
+
+function renderCompressedImage(
+  img: HTMLImageElement,
+  maxDimension: number,
+  targetMaxLength: number
+): { dataUrl: string; mimeType: LocalAttachmentDraft['mimeType'] } {
+  const baseScale = Math.min(1, maxDimension / Math.max(img.width, img.height, 1));
+  let currentWidth = Math.max(1, Math.round(img.width * baseScale));
+  let currentHeight = Math.max(1, Math.round(img.height * baseScale));
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('کێشە لە ئامادەکردنی وێنە ڕوویدا');
+  }
+
+  const renderAt = (w: number, h: number, quality: number): string => {
+    canvas.width = Math.max(1, w);
+    canvas.height = Math.max(1, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', quality);
+  };
+
+  let quality = 0.84;
+  let dataUrl = renderAt(currentWidth, currentHeight, quality);
+
+  // Phase 1: Gently reduce JPEG quality while keeping full target resolution
+  while (dataUrl.length > targetMaxLength && quality > 0.52) {
+    quality = Math.max(0.5, Number((quality - 0.08).toFixed(2)));
+    dataUrl = renderAt(currentWidth, currentHeight, quality);
+  }
+
+  // Phase 2: Monotonically scale down dimensions (never bouncing quality back up)
+  for (let step = 0; step < 12 && dataUrl.length > targetMaxLength; step += 1) {
+    currentWidth = Math.max(240, Math.round(currentWidth * 0.8));
+    currentHeight = Math.max(240, Math.round(currentHeight * 0.8));
+    if (quality > 0.42) {
+      quality = Math.max(0.4, Number((quality - 0.04).toFixed(2)));
+    }
+    dataUrl = renderAt(currentWidth, currentHeight, quality);
+  }
+
+  // Phase 3: Final safety pass if an extremely noisy image still exceeds the hard storage ceiling
+  while (dataUrl.length > HARD_MAX_DATA_URL_LENGTH && quality > 0.25) {
+    quality = Math.max(0.22, Number((quality - 0.06).toFixed(2)));
+    currentWidth = Math.max(200, Math.round(currentWidth * 0.82));
+    currentHeight = Math.max(200, Math.round(currentHeight * 0.82));
+    dataUrl = renderAt(currentWidth, currentHeight, quality);
+  }
+
+  if (dataUrl.length > HARD_MAX_DATA_URL_LENGTH) {
+    throw new Error('قەبارەی وێنەکە زۆر گەورەیە؛ تکایە وێنەیەکی بچووکتر یان ڕوونتر هەڵبژێرە.');
+  }
+
+  return {
+    dataUrl,
+    mimeType: extractAllowedMimeType(dataUrl),
+  };
+}
 
 export async function compressImageFile(
   file: File,
@@ -24,56 +96,65 @@ export async function compressImageFile(
       el.src = imageUrl;
     });
 
-    const baseScale = Math.min(1, maxDimension / Math.max(img.width, img.height));
-    let currentWidth = Math.max(1, Math.round(img.width * baseScale));
-    let currentHeight = Math.max(1, Math.round(img.height * baseScale));
-
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('کێشە لە ئامادەکردنی وێنە ڕوویدا');
-    }
-
-    const renderAt = (w: number, h: number, quality: number): string => {
-      canvas.width = Math.max(1, w);
-      canvas.height = Math.max(1, h);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/jpeg', quality);
-    };
-
-    let quality = 0.86;
-    let dataUrl = renderAt(currentWidth, currentHeight, quality);
-
-    // Smoothly step down quality/resolution only if needed to stay under MAX_DATA_URL_LENGTH
-    for (let attempt = 0; attempt < 10 && dataUrl.length > MAX_DATA_URL_LENGTH; attempt += 1) {
-      if (quality > 0.5) {
-        quality = Math.max(0.45, quality - 0.08);
-      } else {
-        currentWidth = Math.max(360, Math.round(currentWidth * 0.82));
-        currentHeight = Math.max(360, Math.round(currentHeight * 0.82));
-        quality = 0.72;
-      }
-      dataUrl = renderAt(currentWidth, currentHeight, quality);
-    }
+    const targetLimit = kind === 'personal_photo' ? 240000 : DEFAULT_MAX_DATA_URL_LENGTH;
+    const { dataUrl, mimeType } = renderCompressedImage(img, maxDimension, targetLimit);
 
     const rawName = (file.name || 'image.jpg').trim();
-    const safeFileName = (rawName.length > 0 ? rawName : 'image.jpg').slice(0, 120);
+    const safeFileName = (rawName.length > 0 ? rawName : 'image.jpg').slice(0, 100);
     const id = `att_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
     return {
       id,
       kind,
       fileName: safeFileName,
-      mimeType: 'image/jpeg',
+      mimeType,
       dataUrl,
     };
   } finally {
     URL.revokeObjectURL(imageUrl);
   }
+}
+
+/**
+ * Defensive pre-submit guard ensuring every attachment matches its data URL MIME header
+ * and stays strictly within the Firestore/Cloud SQL size ceiling.
+ */
+export async function ensureAttachmentFitsLimit(
+  att: LocalAttachmentDraft
+): Promise<LocalAttachmentDraft> {
+  const detectedMime = extractAllowedMimeType(att.dataUrl);
+  const hasValidPrefix = att.dataUrl.startsWith(`data:${detectedMime};base64,`);
+  const safeFileName = (att.fileName || 'image.jpg').trim().slice(0, 100) || 'image.jpg';
+
+  if (hasValidPrefix && att.dataUrl.length >= 30 && att.dataUrl.length <= HARD_MAX_DATA_URL_LENGTH) {
+    return {
+      ...att,
+      fileName: safeFileName,
+      mimeType: detectedMime,
+    };
+  }
+
+  if (typeof Image === 'undefined' || typeof document === 'undefined') {
+    throw new Error('قەبارەی وێنەکە گونجاو نییە؛ تکایە وێنەکە دووبارە باربکە.');
+  }
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('نەتوانرا وێنەکە ئامادە بکرێت؛ تکایە دووبارە هەڵیبژێرە.'));
+    el.src = att.dataUrl;
+  });
+
+  const targetLimit = att.kind === 'personal_photo' ? 240000 : DEFAULT_MAX_DATA_URL_LENGTH;
+  const maxDim = att.kind === 'personal_photo' ? 760 : 1000;
+  const { dataUrl, mimeType } = renderCompressedImage(img, maxDim, targetLimit);
+
+  return {
+    ...att,
+    fileName: safeFileName,
+    mimeType,
+    dataUrl,
+  };
 }
 
 /**

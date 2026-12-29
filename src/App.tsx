@@ -15,6 +15,7 @@ import {
   checkMobileAlreadyRegistered,
   DuplicateMobileError,
   submitMembershipForm,
+  SubmissionUserError,
 } from './lib/submissionsApi';
 import { exportSheetElementsToPdf } from './lib/pdfExport';
 import { waitForImagesReady } from './lib/imageUtils';
@@ -155,7 +156,7 @@ function AppContent() {
         return next;
       });
     }
-    if (field === 'mobileNumber') {
+    if (submitError) {
       setSubmitError('');
     }
     if (field === 'gender' && value === 'مێ' && photoErrors.personalPhoto) {
@@ -345,10 +346,16 @@ function AppContent() {
           const firstErrEl = document.querySelector('.ring-red-600');
           firstErrEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }, 60);
+      } else if (err instanceof SubmissionUserError) {
+        console.error('Form submit user error:', err.message);
+        setSubmitError(err.message);
       } else {
         console.error('Form submit error:', err);
+        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
         setSubmitError(
-          'ناردنی فۆرمەکە سەرکەوتوو نەبوو. تکایە هێڵی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدەوە.'
+          isOffline
+            ? 'ئامێرەکەت پەیوەندی بە ئینتەرنێتەوە نییە. تکایە هێڵی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدەوە.'
+            : 'ناردنی فۆرمەکە سەرکەوتوو نەبوو. تکایە چەند چرکەیەک چاوەڕوانبە و دووبارە هەوڵ بدەوە.'
         );
       }
     } finally {
@@ -528,15 +535,18 @@ function AppContent() {
                   personalPhoto={personalPhoto}
                   onAddIdPhotos={(newPhotos) => {
                     setIdPhotos((prev) => [...prev, ...newPhotos].slice(0, 1));
+                    setSubmitError('');
                     if (newPhotos.length > 0) {
                       setPhotoErrors((prev) => ({ ...prev, idPhotos: undefined }));
                     }
                   }}
-                  onRemoveIdPhoto={(idx) =>
-                    setIdPhotos((prev) => prev.filter((_, i) => i !== idx))
-                  }
+                  onRemoveIdPhoto={(idx) => {
+                    setIdPhotos((prev) => prev.filter((_, i) => i !== idx));
+                    setSubmitError('');
+                  }}
                   onSetPersonalPhoto={(photo) => {
                     setPersonalPhoto(photo);
+                    setSubmitError('');
                     if (photo) {
                       setPhotoErrors((prev) => ({ ...prev, personalPhoto: undefined }));
                     }

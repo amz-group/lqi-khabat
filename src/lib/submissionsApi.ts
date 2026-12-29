@@ -14,6 +14,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { authFetch, db, handleFirestoreError, OperationType } from './firebase';
+import { ensureAttachmentFitsLimit } from './imageUtils';
 import {
   hashMobileNumber,
   normalizeMobileNumber,
@@ -40,6 +41,13 @@ export class DuplicateMobileError extends Error {
   constructor() {
     super('ئەم ژمارە مۆبایلە پێشتر تۆمار کراوە؛ ناکرێت هەمان ژمارە مۆبایل دووبارە بەکاربهێنرێتەوە.');
     this.name = 'DuplicateMobileError';
+  }
+}
+
+export class SubmissionUserError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SubmissionUserError';
   }
 }
 
@@ -186,34 +194,100 @@ async function mirrorPhoneLockToSql(mobileHash: string, submissionId: string): P
   return false;
 }
 
+function mapServerValidationToKurdish(rawMessage: string): string {
+  const msg = rawMessage.toLowerCase();
+  if (msg.includes('attachment') || msg.includes('image') || msg.includes('photo') || msg.includes('mime') || msg.includes('payload too large')) {
+    return 'کێشەیەک لە وێنە بارکراوەکاندا هەیە (یان قەبارەیان گەورەیە). تکایە وێنەکان دووبارە هەڵبژێرە و هەوڵ بدەوە.';
+  }
+  if (msg.includes('national id')) {
+    return 'ژمارەی کارتی نیشتمانی دەبێت بە تەواوی ١٢ ژمارە بێت.';
+  }
+  if (msg.includes('mobile')) {
+    return 'ژمارەی مۆبایل دەبێت ١٠ یان ١١ ژمارە بێت.';
+  }
+  if (msg.includes('missing or invalid')) {
+    return 'تکایە دڵنیابە هەموو خانە ئیجبارییەکان بە دروستی پڕکراونەتەوە و دووبارە هەوڵ بدەوە.';
+  }
+  return 'زانیارییەکانی فۆرمەکە پەسەند نەکران. تکایە خانەکان و وێنەکان بپشکنە و دووبارە هەوڵ بدەوە.';
+}
+
 async function submitToCloudSqlFallback(
   submissionId: string,
   sanitized: MembershipFormData,
   mobileHash: string,
   allAttachments: LocalAttachmentDraft[]
 ): Promise<string> {
-  const res = await fetch('/api/submissions/fallback', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      id: submissionId,
-      mobileHash,
-      formData: sanitized,
-      attachments: allAttachments,
-    }),
+  const payloadJson = JSON.stringify({
+    id: submissionId,
+    mobileHash,
+    formData: sanitized,
+    attachments: allAttachments,
   });
 
-  if (res.status === 409) {
-    throw new DuplicateMobileError();
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (attempt > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+
+    try {
+      const res = await fetch('/api/submissions/fallback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: payloadJson,
+      });
+
+      if (res.status === 409) {
+        throw new DuplicateMobileError();
+      }
+
+      if (res.status === 413) {
+        throw new SubmissionUserError(
+          'قەبارەی وێنەکان زۆر گەورەیە؛ تکایە وێنەی بچووکتر هەڵبژێرە و دووبارە بنێرە.'
+        );
+      }
+
+      if (res.status === 400) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        const serverMsg = String(errBody.error || '');
+        console.error('Fallback submission validation error:', serverMsg);
+        throw new SubmissionUserError(mapServerValidationToKurdish(serverMsg));
+      }
+
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({ error: 'Backup storage failed' }))) as {
+          error?: string;
+        };
+        lastError = new Error(String(errBody.error || `HTTP ${res.status}`));
+        if (res.status >= 500 && attempt === 0) {
+          continue;
+        }
+        throw new SubmissionUserError(
+          'کێشەیەکی کاتی لە سێرڤەر ڕوویدا. تکایە چەند چرکەیەک چاوەڕوانبە و دووبارە هەوڵ بدەوە.'
+        );
+      }
+
+      const data = (await res.json()) as { id?: string };
+      return data.id || submissionId;
+    } catch (error) {
+      if (error instanceof DuplicateMobileError || error instanceof SubmissionUserError) {
+        throw error;
+      }
+      lastError = error;
+    }
   }
 
-  if (!res.ok) {
-    const errBody = await res.json().catch(() => ({ error: 'Backup storage failed' }));
-    throw new Error(String((errBody as { error?: string }).error || 'Backup storage failed'));
+  console.error('Fallback submission failed after retry:', lastError);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new SubmissionUserError(
+      'ئامێرەکەت پەیوەندی بە ئینتەرنێتەوە نییە. تکایە هێڵی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدەوە.'
+    );
   }
-
-  const data = (await res.json()) as { id?: string };
-  return data.id || submissionId;
+  throw new SubmissionUserError(
+    'نەتوانرا فۆرمەکە لەم ساتەدا تۆمار بکرێت. تکایە چەند چرکەیەک چاوەڕوانبە و دووبارە هەوڵ بدەوە.'
+  );
 }
 
 export async function submitMembershipForm(
@@ -221,6 +295,12 @@ export async function submitMembershipForm(
   idPhotos: LocalAttachmentDraft[],
   personalPhoto: LocalAttachmentDraft | null
 ): Promise<string> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new SubmissionUserError(
+      'ئامێرەکەت پەیوەندی بە ئینتەرنێتەوە نییە. تکایە هێڵی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدەوە.'
+    );
+  }
+
   const sanitized = sanitizeFormData(rawData);
   // Enforce clean digits-only mobile number (max 11 digits) and exact 12-digit National ID
   sanitized.mobileNumber = sanitizeMobileInput(sanitized.mobileNumber);
@@ -229,10 +309,23 @@ export async function submitMembershipForm(
   sanitized.secretariatOffice = '';
 
   const boundedIdPhotos = idPhotos.slice(0, 1);
-  const allAttachments: LocalAttachmentDraft[] = [
+  const rawAttachments: LocalAttachmentDraft[] = [
     ...boundedIdPhotos,
     ...(personalPhoto ? [personalPhoto] : []),
   ];
+
+  // Guarantee every attachment fits storage limits and has a matching data URL MIME header before writing
+  let allAttachments: LocalAttachmentDraft[];
+  try {
+    allAttachments = await Promise.all(rawAttachments.map((att) => ensureAttachmentFitsLimit(att)));
+  } catch (err) {
+    const msg =
+      err instanceof Error && err.message
+        ? err.message
+        : 'کێشەیەک لە ئامادەکردنی وێنەکاندا ڕوویدا؛ تکایە وێنەکان دووبارە هەڵبژێرە.';
+    throw new SubmissionUserError(msg);
+  }
+
   const submissionId = generateSafeId('sub');
   const mobileHash = await hashMobileNumber(sanitized.mobileNumber);
 
@@ -248,10 +341,9 @@ export async function submitMembershipForm(
     throw new DuplicateMobileError();
   }
 
-  // Step 1 & 2 (Atomic): Claim phoneLocks/{mobileHash} AND create submissions/{submissionId} together.
-  // If any rule check fails, neither document is written.
+  // Step 1 (Single Atomic Batch): Claim phoneLocks/{mobileHash}, create submissions/{submissionId},
+  // AND write all attachments together so a partial failure NEVER locks a mobile number or loses photos.
   const phoneLockRef = doc(db, PHONE_LOCKS_COLLECTION, mobileHash);
-  const submissionPath = `${SUBMISSIONS_COLLECTION}/${submissionId}`;
   const submissionRef = doc(db, SUBMISSIONS_COLLECTION, submissionId);
   const batch = writeBatch(db);
   batch.set(phoneLockRef, {
@@ -268,6 +360,21 @@ export async function submitMembershipForm(
     updatedAt: serverTimestamp(),
   });
 
+  for (let idx = 0; idx < allAttachments.length; idx += 1) {
+    const att = allAttachments[idx];
+    const attId = generateSafeId(`att${idx}`);
+    const attRef = doc(db, SUBMISSIONS_COLLECTION, submissionId, 'attachments', attId);
+    const safeFileName = (att.fileName || 'image.jpg').trim().slice(0, 100) || 'image.jpg';
+    batch.set(attRef, {
+      submissionId,
+      kind: att.kind,
+      fileName: safeFileName,
+      mimeType: att.mimeType,
+      dataUrl: att.dataUrl,
+      createdAt: serverTimestamp(),
+    });
+  }
+
   try {
     await batch.commit();
   } catch (error) {
@@ -279,7 +386,7 @@ export async function submitMembershipForm(
         throw new DuplicateMobileError();
       }
       // Lock does NOT exist, so this mobile number is NOT a duplicate; seamlessly fail over to Cloud SQL
-      console.warn('Firestore batch write rejected while mobile lock was free; failing over to Cloud SQL:', error);
+      console.warn('Firestore atomic batch rejected while mobile lock was free; failing over to Cloud SQL:', error);
       return submitToCloudSqlFallback(
         submissionId,
         sanitized,
@@ -287,45 +394,25 @@ export async function submitMembershipForm(
         allAttachments
       );
     }
-    if (isFirestoreCapacityOrFailoverError(error)) {
-      return submitToCloudSqlFallback(
-        submissionId,
-        sanitized,
-        mobileHash,
-        allAttachments
-      );
-    }
-    handleFirestoreError(error, OperationType.CREATE, submissionPath);
-  }
 
-  // Step 3: Upload compressed attachments to Firestore; if storage runs out mid-upload,
-  // atomically save the complete form + all photos in Cloud SQL so zero data is lost.
-  for (let idx = 0; idx < allAttachments.length; idx += 1) {
-    const att = allAttachments[idx];
-    const attId = generateSafeId(`att${idx}`);
-    const attPath = `${SUBMISSIONS_COLLECTION}/${submissionId}/attachments/${attId}`;
-    const attRef = doc(db, SUBMISSIONS_COLLECTION, submissionId, 'attachments', attId);
-    const safeFileName = (att.fileName || 'image.jpg').trim().slice(0, 150) || 'image.jpg';
-    try {
-      await setDoc(attRef, {
+    // For any non-duplicate Firestore failure (capacity, quota, network/ISP block, timeout, etc.),
+    // fail over seamlessly to Cloud SQL so user submissions are never lost.
+    if (isFirestoreCapacityOrFailoverError(error) || error instanceof Error) {
+      console.warn('Firestore atomic batch failed; failing over to Cloud SQL:', error);
+      return submitToCloudSqlFallback(
         submissionId,
-        kind: att.kind,
-        fileName: safeFileName,
-        mimeType: att.mimeType,
-        dataUrl: att.dataUrl,
-        createdAt: serverTimestamp(),
-      });
-    } catch (error) {
-      if (isFirestoreCapacityOrFailoverError(error)) {
-        return submitToCloudSqlFallback(
-          submissionId,
-          sanitized,
-          mobileHash,
-          allAttachments
-        );
-      }
-      handleFirestoreError(error, OperationType.CREATE, attPath);
+        sanitized,
+        mobileHash,
+        allAttachments
+      );
     }
+
+    return submitToCloudSqlFallback(
+      submissionId,
+      sanitized,
+      mobileHash,
+      allAttachments
+    );
   }
 
   // Record global lock in Cloud SQL BEFORE returning so ANY other device worldwide
