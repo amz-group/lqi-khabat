@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   orderBy,
@@ -42,48 +43,14 @@ export class DuplicateMobileError extends Error {
   }
 }
 
-const SESSION_LOCKS_KEY = 'ksy_session_phone_locks_v1';
-const sessionFallbackLocks = new Set<string>();
-
-function readSessionLocks(): Set<string> {
-  try {
-    if (typeof sessionStorage === 'undefined') return sessionFallbackLocks;
-    const raw = sessionStorage.getItem(SESSION_LOCKS_KEY);
-    if (!raw) return sessionFallbackLocks;
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      for (const h of parsed) {
-        if (typeof h === 'string' && h.length === 64) sessionFallbackLocks.add(h);
-      }
-    }
-  } catch {
-    // Ignore storage access errors in restricted contexts
+// Purge any stale sessionStorage lock cache left over from older versions so database state is the sole source of truth
+const LEGACY_SESSION_LOCKS_KEY = 'ksy_session_phone_locks_v1';
+try {
+  if (typeof sessionStorage !== 'undefined') {
+    sessionStorage.removeItem(LEGACY_SESSION_LOCKS_KEY);
   }
-  return sessionFallbackLocks;
-}
-
-function addSessionLock(mobileHash: string): void {
-  const set = readSessionLocks();
-  set.add(mobileHash);
-  try {
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(SESSION_LOCKS_KEY, JSON.stringify(Array.from(set).slice(-200)));
-    }
-  } catch {
-    // Non-fatal
-  }
-}
-
-function removeSessionLock(mobileHash: string): void {
-  const set = readSessionLocks();
-  set.delete(mobileHash);
-  try {
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(SESSION_LOCKS_KEY, JSON.stringify(Array.from(set)));
-    }
-  } catch {
-    // Non-fatal
-  }
+} catch {
+  // Ignore storage access errors in restricted contexts
 }
 
 function generateSafeId(prefix: string): string {
@@ -150,10 +117,26 @@ function parseTimestamp(value: unknown): Timestamp | null {
   return Timestamp.fromDate(date);
 }
 
-async function checkMobileLockedInFallback(mobileHash: string): Promise<boolean> {
-  if (readSessionLocks().has(mobileHash)) {
-    return true;
+async function checkMobileLockedInFirestore(
+  mobileHash: string
+): Promise<{ exists: boolean; submissionId?: string }> {
+  try {
+    const snap = await getDoc(doc(db, PHONE_LOCKS_COLLECTION, mobileHash));
+    if (!snap.exists()) {
+      return { exists: false };
+    }
+    const data = snap.data() as { submissionId?: unknown } | undefined;
+    return {
+      exists: true,
+      submissionId: typeof data?.submissionId === 'string' ? data.submissionId : undefined,
+    };
+  } catch {
+    // If Firestore is temporarily unreachable, fall back to Cloud SQL check
+    return { exists: false };
   }
+}
+
+async function checkMobileLockedInSql(mobileHash: string): Promise<boolean> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const res = await fetch('/api/submissions/check-mobile', {
@@ -177,7 +160,11 @@ export async function checkMobileAlreadyRegistered(rawMobile: string): Promise<b
   const digits = sanitizeMobileInput(rawMobile);
   if (digits.length < 10) return false;
   const mobileHash = await hashMobileNumber(digits);
-  return checkMobileLockedInFallback(mobileHash);
+  const [fsCheck, sqlExists] = await Promise.all([
+    checkMobileLockedInFirestore(mobileHash),
+    checkMobileLockedInSql(mobileHash),
+  ]);
+  return fsCheck.exists || sqlExists;
 }
 
 async function mirrorPhoneLockToSql(mobileHash: string, submissionId: string): Promise<boolean> {
@@ -249,15 +236,20 @@ export async function submitMembershipForm(
   const submissionId = generateSafeId('sub');
   const mobileHash = await hashMobileNumber(sanitized.mobileNumber);
 
-  // Step 0: Cross-database duplicate mobile guard (checks Cloud SQL phone_locks using SHA-256 hash only)
-  const lockedInBackup = await checkMobileLockedInFallback(mobileHash);
-  if (lockedInBackup) {
+  // Step 0: Authoritative cross-database duplicate mobile guard (checks both Firestore & Cloud SQL by SHA-256 hash)
+  const [fsLocked, sqlLocked] = await Promise.all([
+    checkMobileLockedInFirestore(mobileHash),
+    checkMobileLockedInSql(mobileHash),
+  ]);
+  if (fsLocked.exists || sqlLocked) {
+    if (fsLocked.exists && !sqlLocked && fsLocked.submissionId) {
+      void mirrorPhoneLockToSql(mobileHash, fsLocked.submissionId);
+    }
     throw new DuplicateMobileError();
   }
 
   // Step 1 & 2 (Atomic): Claim phoneLocks/{mobileHash} AND create submissions/{submissionId} together.
-  // If the mobile number was already registered, the entire batch fails atomically with permission-denied,
-  // and if any validation fails, no orphan phone lock is left behind.
+  // If any rule check fails, neither document is written.
   const phoneLockRef = doc(db, PHONE_LOCKS_COLLECTION, mobileHash);
   const submissionPath = `${SUBMISSIONS_COLLECTION}/${submissionId}`;
   const submissionRef = doc(db, SUBMISSIONS_COLLECTION, submissionId);
@@ -280,20 +272,28 @@ export async function submitMembershipForm(
     await batch.commit();
   } catch (error) {
     if (isPermissionDeniedError(error)) {
-      // Sync this confirmed Firestore duplicate lock into Cloud SQL so live checks catch it immediately
-      addSessionLock(mobileHash);
-      await mirrorPhoneLockToSql(mobileHash, submissionId);
-      throw new DuplicateMobileError();
-    }
-    if (isFirestoreCapacityOrFailoverError(error)) {
-      const sqlId = await submitToCloudSqlFallback(
+      // Never blindly assume permission-denied means duplicate mobile — verify the actual phoneLock doc first!
+      const verifiedLock = await checkMobileLockedInFirestore(mobileHash);
+      if (verifiedLock.exists) {
+        await mirrorPhoneLockToSql(mobileHash, verifiedLock.submissionId || submissionId);
+        throw new DuplicateMobileError();
+      }
+      // Lock does NOT exist, so this mobile number is NOT a duplicate; seamlessly fail over to Cloud SQL
+      console.warn('Firestore batch write rejected while mobile lock was free; failing over to Cloud SQL:', error);
+      return submitToCloudSqlFallback(
         submissionId,
         sanitized,
         mobileHash,
         allAttachments
       );
-      addSessionLock(mobileHash);
-      return sqlId;
+    }
+    if (isFirestoreCapacityOrFailoverError(error)) {
+      return submitToCloudSqlFallback(
+        submissionId,
+        sanitized,
+        mobileHash,
+        allAttachments
+      );
     }
     handleFirestoreError(error, OperationType.CREATE, submissionPath);
   }
@@ -317,14 +317,12 @@ export async function submitMembershipForm(
       });
     } catch (error) {
       if (isFirestoreCapacityOrFailoverError(error)) {
-        const sqlId = await submitToCloudSqlFallback(
+        return submitToCloudSqlFallback(
           submissionId,
           sanitized,
           mobileHash,
           allAttachments
         );
-        addSessionLock(mobileHash);
-        return sqlId;
       }
       handleFirestoreError(error, OperationType.CREATE, attPath);
     }
@@ -332,7 +330,6 @@ export async function submitMembershipForm(
 
   // Record global lock in Cloud SQL BEFORE returning so ANY other device worldwide
   // immediately sees this mobile number as already registered and blocked.
-  addSessionLock(mobileHash);
   await mirrorPhoneLockToSql(mobileHash, submissionId);
 
   return submissionId;
@@ -626,31 +623,42 @@ export async function updateSubmissionFullForm(
       const errBody = await res.json().catch(() => ({ error: 'Failed to update submission' }));
       throw new Error(String((errBody as { error?: string }).error || 'Failed to update submission'));
     }
-    if (oldMobileHash && oldMobileHash !== newMobileHash) {
-      removeSessionLock(oldMobileHash);
-      addSessionLock(newMobileHash);
-    }
     return { sanitized, mobileHash: newMobileHash };
   }
 
   // Primary Firestore update
   const mobileHashChanged = newMobileHash !== oldMobileHash;
+  let claimedNewLock = false;
   if (mobileHashChanged) {
-    const lockedInSql = await checkMobileLockedInFallback(newMobileHash);
-    if (lockedInSql) {
+    const [fsLock, sqlLocked] = await Promise.all([
+      checkMobileLockedInFirestore(newMobileHash),
+      checkMobileLockedInSql(newMobileHash),
+    ]);
+    const belongsToSameSubmission = fsLock.exists && fsLock.submissionId === submissionId;
+    if ((fsLock.exists && !belongsToSameSubmission) || (sqlLocked && !belongsToSameSubmission)) {
       throw new DuplicateMobileError();
     }
-    // Claim new phone lock first; if already exists, rejects with permission-denied
-    try {
-      await setDoc(doc(db, PHONE_LOCKS_COLLECTION, newMobileHash), {
-        submissionId,
-        createdAt: serverTimestamp(),
-      });
-    } catch (error) {
-      if (isPermissionDeniedError(error)) {
-        throw new DuplicateMobileError();
+    if (!belongsToSameSubmission) {
+      // Claim new phone lock first; if already claimed concurrently, verify before rejecting
+      try {
+        await setDoc(doc(db, PHONE_LOCKS_COLLECTION, newMobileHash), {
+          submissionId,
+          createdAt: serverTimestamp(),
+        });
+        claimedNewLock = true;
+      } catch (error) {
+        if (isPermissionDeniedError(error)) {
+          const checkAgain = await checkMobileLockedInFirestore(newMobileHash);
+          if (checkAgain.exists && checkAgain.submissionId !== submissionId) {
+            throw new DuplicateMobileError();
+          }
+          if (!checkAgain.exists) {
+            handleFirestoreError(error, OperationType.CREATE, `${PHONE_LOCKS_COLLECTION}/${newMobileHash}`);
+          }
+        } else {
+          handleFirestoreError(error, OperationType.CREATE, `${PHONE_LOCKS_COLLECTION}/${newMobileHash}`);
+        }
       }
-      handleFirestoreError(error, OperationType.CREATE, `${PHONE_LOCKS_COLLECTION}/${newMobileHash}`);
     }
   }
 
@@ -663,7 +671,7 @@ export async function updateSubmissionFullForm(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    if (mobileHashChanged) {
+    if (claimedNewLock) {
       try {
         await deleteDoc(doc(db, PHONE_LOCKS_COLLECTION, newMobileHash));
       } catch {
@@ -675,7 +683,6 @@ export async function updateSubmissionFullForm(
 
   if (mobileHashChanged) {
     if (oldMobileHash) {
-      removeSessionLock(oldMobileHash);
       try {
         await deleteDoc(doc(db, PHONE_LOCKS_COLLECTION, oldMobileHash));
       } catch {
@@ -689,7 +696,6 @@ export async function updateSubmissionFullForm(
         // Non-fatal mirror cleanup
       }
     }
-    addSessionLock(newMobileHash);
     await mirrorPhoneLockToSql(newMobileHash, submissionId);
   }
 
@@ -793,9 +799,8 @@ export async function deleteSubmissionWithAttachments(
     handleFirestoreError(error, OperationType.DELETE, attPath);
   }
 
-  // Release the phone lock in Firestore, Cloud SQL, and session cache so a deleted submission's number can be reused
+  // Release the phone lock in Firestore and Cloud SQL so a deleted submission's number can be reused
   if (lockHash) {
-    removeSessionLock(lockHash);
     try {
       await deleteDoc(doc(db, PHONE_LOCKS_COLLECTION, lockHash));
     } catch {

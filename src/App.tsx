@@ -155,6 +155,9 @@ function AppContent() {
         return next;
       });
     }
+    if (field === 'mobileNumber') {
+      setSubmitError('');
+    }
     if (field === 'gender' && value === 'مێ' && photoErrors.personalPhoto) {
       setPhotoErrors((prev) => ({ ...prev, personalPhoto: undefined }));
     }

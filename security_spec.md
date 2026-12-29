@@ -24,6 +24,7 @@
 
 ## Addendum: Mobile Number Uniqueness Lock (`/phoneLocks/{phoneHash}`)
 - **Invariant**: Every normalized mobile number maps deterministically to a 64-char lowercase SHA-256 hex ID in `/phoneLocks/{phoneHash}`.
-- **Duplicate Rejection**: `/phoneLocks/{phoneHash}` allows `create` only when `!exists(...)` and denies `update: if false`, making duplicate submissions impossible at the database layer without exposing any public `read`/`list` PII access.
-- **Submission Binding**: Creating `/submissions/{submissionId}` requires a valid `mobileHash` whose `/phoneLocks/{mobileHash}` exists and references the exact same `submissionId`.
+- **Zero-PII Exact Lookup**: Public `get` is restricted to a valid 64-char SHA-256 hex document ID (`isValidPhoneHash(phoneHash)`) and returns only opaque `{ submissionId, createdAt }` with zero PII; `list` remains strictly `isAdmin()` so locks can never be enumerated.
+- **Duplicate Rejection**: `/phoneLocks/{phoneHash}` allows `create` only when `!exists(...)` and denies `update: if false`, making duplicate submissions impossible at the database layer.
+- **Submission Binding**: Creating `/submissions/{submissionId}` requires a valid `mobileHash` whose `/phoneLocks/{mobileHash}` exists (pre-existing or created in the same atomic batch) and references the exact same `submissionId`.
 - **Admin Cleanup**: Admins can delete `/phoneLocks/{phoneHash}` when deleting a submission so the number is released cleanly.
