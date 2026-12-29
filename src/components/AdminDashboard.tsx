@@ -29,7 +29,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  BOOTSTRAPPED_ADMIN_EMAIL,
   sendAdminEmailVerification,
   sendAdminPasswordReset,
   setOrUpdateAdminPassword,
@@ -1036,7 +1035,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   autoComplete="email"
                   value={emailInput}
                   onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="muhammadbarzan889@gmail.com"
+                  placeholder="nawchakhabat@gmail.com"
                   className="w-full pr-9 pl-3 py-3 sm:py-2.5 text-[15px] sm:text-sm text-left bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
                   required
                 />
@@ -1170,7 +1169,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="bg-white border border-neutral-200 rounded-lg p-7 text-right space-y-4">
           <h1 className="text-lg font-bold text-neutral-900">دەسەڵاتی ئەدمینت نییە</h1>
           <p className="text-sm text-neutral-600 leading-relaxed">
-            ئەم هەژمارە (<span className="font-semibold text-neutral-900" dir="ltr">{user.email}</span>) مۆڵەتی چوونەناو داشبۆردی ئەدمینی نییە. تکایە بە هەژماری ئەدمین (<span className="font-medium" dir="ltr">{BOOTSTRAPPED_ADMIN_EMAIL}</span>) بچۆ ژوورەوە.
+            ئەم هەژمارە (<span className="font-semibold text-neutral-900" dir="ltr">{user.email}</span>) مۆڵەتی چوونەناو داشبۆردی ئەدمینی نییە. تکایە بە هەژماری ئەدمینی ڕێگەپێدراو بچۆ ژوورەوە.
           </p>
           <button
             type="button"

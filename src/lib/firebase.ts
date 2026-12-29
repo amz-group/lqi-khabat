@@ -21,7 +21,11 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-export const BOOTSTRAPPED_ADMIN_EMAIL = 'muhammadbarzan889@gmail.com';
+export const BOOTSTRAPPED_ADMIN_EMAILS = [
+  'muhammadbarzan889@gmail.com',
+  'nawchakhabat@gmail.com',
+] as const;
+export const BOOTSTRAPPED_ADMIN_EMAIL = 'nawchakhabat@gmail.com';
 
 const app = initializeApp(firebaseConfig);
 
@@ -143,7 +147,11 @@ export async function checkIsAdminUser(user: User | null): Promise<boolean> {
   if (!user || !user.emailVerified) {
     return false;
   }
-  if (user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+  const normalizedEmail = user.email?.toLowerCase();
+  if (
+    normalizedEmail &&
+    BOOTSTRAPPED_ADMIN_EMAILS.some((adminEmail) => adminEmail.toLowerCase() === normalizedEmail)
+  ) {
     return true;
   }
   try {

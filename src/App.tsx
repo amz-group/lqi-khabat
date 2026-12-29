@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   CheckCircle2,
@@ -66,6 +66,30 @@ function AppContent() {
     idPhotos: LocalAttachmentDraft[];
     personalPhoto: LocalAttachmentDraft | null;
   } | null>(null);
+  const confirmationTopRef = useRef<HTMLDivElement>(null);
+
+  // Automatically scroll to the very top right after React renders the confirmation card
+  useEffect(() => {
+    if (!submittedRecord) return;
+    const scrollToTop = (behavior: ScrollBehavior) => {
+      window.scrollTo({ top: 0, left: 0, behavior });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    };
+    scrollToTop('auto');
+    const rafId = window.requestAnimationFrame(() => {
+      scrollToTop('smooth');
+      confirmationTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    const timerId = window.setTimeout(() => {
+      scrollToTop('smooth');
+      confirmationTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [submittedRecord]);
 
   // Sync standalone /admin route on browser navigation
   useEffect(() => {
@@ -324,7 +348,6 @@ function AppContent() {
         personalPhoto,
       });
       handleResetForm();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       if (err instanceof DuplicateMobileError) {
         setMobileStatus('duplicate');
@@ -416,7 +439,10 @@ function AppContent() {
             {submittedRecord ? (
               <div className="print-reset-wrapper max-w-[820px] mx-auto space-y-5">
                 {/* Confirmation Card (hidden on print) */}
-                <div className="no-print bg-white border border-neutral-200 rounded-lg p-5 sm:p-7 text-right space-y-4">
+                <div
+                  ref={confirmationTopRef}
+                  className="no-print scroll-mt-20 bg-white border border-neutral-200 rounded-lg p-5 sm:p-7 text-right space-y-4"
+                >
                   <div className="flex items-start gap-3">
                     <CheckCircle2 className="w-6 h-6 text-emerald-700 shrink-0 mt-0.5" />
                     <div className="space-y-1">
