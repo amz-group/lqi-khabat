@@ -106,12 +106,9 @@ export interface LocalAttachmentDraft {
   dataUrl: string;
 }
 
-export type StorageBackend = 'firestore' | 'cloudsql';
-
 export interface SubmissionRecord extends MembershipFormData {
   id: string;
   mobileHash?: string;
-  storageBackend?: StorageBackend;
   idPhotoCount: number;
   hasPersonalPhoto: boolean;
   status: SubmissionStatus;

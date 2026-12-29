@@ -1,15 +1,24 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  CheckCircle2,
   Database,
   FileJson,
   FileSpreadsheet,
   FileText,
   Loader2,
+  Lock,
   RotateCcw,
   Search,
+  Trash2,
   X,
 } from 'lucide-react';
 import { exportSubmissionsToExcelCsv } from '../lib/ksyTransfer';
+import {
+  estimateSubmissionsBytes,
+  formatStorageMb,
+  type DatabaseStorageStats,
+} from '../lib/storageEstimator';
 import {
   ACTIVITY_GROUP_OPTIONS,
   EDUCATION_LEVEL_OPTIONS,
@@ -36,6 +45,9 @@ export interface ActiveDashboardFilters {
 interface BackupModalProps {
   submissions: SubmissionRecord[];
   selectedSubmissions: SubmissionRecord[];
+  attachmentsBySubId: Record<string, SubmissionAttachment[]>;
+  storageStats: DatabaseStorageStats;
+  initialCleanupMode?: boolean;
   initialFilters: ActiveDashboardFilters;
   extraCommitteeOptions: string[];
   calculateAge: (birthDate: string) => number | null;
@@ -44,6 +56,11 @@ interface BackupModalProps {
     list: SubmissionRecord[]
   ) => Promise<Record<string, SubmissionAttachment[]>>;
   onExportPdf: (list: SubmissionRecord[], filename: string) => Promise<void>;
+  onBulkDeleteAfterBackup: (
+    list: SubmissionRecord[],
+    releasePhoneLocks: boolean,
+    onProgress: (done: number, total: number) => void
+  ) => Promise<number>;
   onClose: () => void;
 }
 
@@ -63,16 +80,20 @@ function parsePositiveInt(raw: string): number | null {
 export const BackupModal: React.FC<BackupModalProps> = ({
   submissions,
   selectedSubmissions,
+  attachmentsBySubId,
+  storageStats,
+  initialCleanupMode = false,
   initialFilters,
   extraCommitteeOptions,
   calculateAge,
   toIsoDate,
   ensureAttachmentsLoaded,
   onExportPdf,
+  onBulkDeleteAfterBackup,
   onClose,
 }) => {
   const [sourceMode, setSourceMode] = useState<'filters' | 'selected'>(
-    selectedSubmissions.length > 0 ? 'selected' : 'filters'
+    !initialCleanupMode && selectedSubmissions.length > 0 ? 'selected' : 'filters'
   );
 
   // Number / range slicing
@@ -81,23 +102,49 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   const [rangeFrom, setRangeFrom] = useState('1');
   const [rangeTo, setRangeTo] = useState('50');
 
-  // Filter criteria (initialized from current dashboard filters)
-  const [searchQuery, setSearchQuery] = useState(initialFilters.searchQuery);
-  const [committeeFilter, setCommitteeFilter] = useState(initialFilters.committeeFilter);
-  const [ageRangeFilter, setAgeRangeFilter] = useState(initialFilters.ageRangeFilter);
-  const [ageMin, setAgeMin] = useState(initialFilters.ageMin);
-  const [ageMax, setAgeMax] = useState(initialFilters.ageMax);
-  const [dateFrom, setDateFrom] = useState(initialFilters.dateFrom);
-  const [dateTo, setDateTo] = useState(initialFilters.dateTo);
-  const [statusFilter, setStatusFilter] = useState(initialFilters.statusFilter);
-  const [genderFilter, setGenderFilter] = useState(initialFilters.genderFilter);
+  // Filter criteria (initialized from current dashboard filters unless opened in full cleanup mode)
+  const [searchQuery, setSearchQuery] = useState(
+    initialCleanupMode ? '' : initialFilters.searchQuery
+  );
+  const [committeeFilter, setCommitteeFilter] = useState(
+    initialCleanupMode ? '' : initialFilters.committeeFilter
+  );
+  const [ageRangeFilter, setAgeRangeFilter] = useState(
+    initialCleanupMode ? '' : initialFilters.ageRangeFilter
+  );
+  const [ageMin, setAgeMin] = useState(initialCleanupMode ? '' : initialFilters.ageMin);
+  const [ageMax, setAgeMax] = useState(initialCleanupMode ? '' : initialFilters.ageMax);
+  const [dateFrom, setDateFrom] = useState(initialCleanupMode ? '' : initialFilters.dateFrom);
+  const [dateTo, setDateTo] = useState(initialCleanupMode ? '' : initialFilters.dateTo);
+  const [statusFilter, setStatusFilter] = useState(
+    initialCleanupMode ? '' : initialFilters.statusFilter
+  );
+  const [genderFilter, setGenderFilter] = useState(
+    initialCleanupMode ? '' : initialFilters.genderFilter
+  );
   const [educationFilter, setEducationFilter] = useState('');
-  const [partyFilter, setPartyFilter] = useState(initialFilters.partyFilter);
-  const [voterFilter, setVoterFilter] = useState(initialFilters.voterFilter);
+  const [partyFilter, setPartyFilter] = useState(
+    initialCleanupMode ? '' : initialFilters.partyFilter
+  );
+  const [voterFilter, setVoterFilter] = useState(
+    initialCleanupMode ? '' : initialFilters.voterFilter
+  );
 
   const [includePhotosInJson, setIncludePhotosInJson] = useState(true);
   const [runningBackup, setRunningBackup] = useState<'' | 'json' | 'csv' | 'pdf'>('');
-  const [backupNotice, setBackupNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [backupNotice, setBackupNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
+
+  // Step 2: Safe delete-after-backup state (locked until exact current target list is backed up)
+  const [backedUpFingerprint, setBackedUpFingerprint] = useState<string>('');
+  const [backedUpFormatLabel, setBackedUpFormatLabel] = useState<string>('');
+  const [keepPhoneLocks, setKeepPhoneLocks] = useState<boolean>(true);
+  const [confirmingDelete, setConfirmingDelete] = useState<boolean>(false);
+  const [deletingAfterBackup, setDeletingAfterBackup] = useState<boolean>(false);
+  const [deleteProgress, setDeleteProgress] = useState<{ done: number; total: number } | null>(
+    null
+  );
 
   const resetBackupFilters = () => {
     setSourceMode('filters');
@@ -118,6 +165,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
     setPartyFilter('');
     setVoterFilter('');
     setBackupNotice(null);
+    setConfirmingDelete(false);
   };
 
   const matchedBeforeSlice = useMemo(() => {
@@ -225,6 +273,21 @@ export const BackupModal: React.FC<BackupModalProps> = ({
     return matchedBeforeSlice.slice(fromIdx, toIdx);
   }, [matchedBeforeSlice, countMode, latestCount, rangeFrom, rangeTo]);
 
+  const currentFingerprint = useMemo(
+    () => finalBackupList.map((s) => s.id).join(','),
+    [finalBackupList]
+  );
+
+  const isCurrentSelectionBackedUp =
+    finalBackupList.length > 0 &&
+    backedUpFingerprint !== '' &&
+    backedUpFingerprint === currentFingerprint;
+
+  const estimatedFreedBytes = useMemo(
+    () => estimateSubmissionsBytes(finalBackupList, attachmentsBySubId),
+    [finalBackupList, attachmentsBySubId]
+  );
+
   const buildBackupFilename = (ext: 'json' | 'csv' | 'pdf') => {
     const today = new Date().toISOString().slice(0, 10);
     const rangeTag =
@@ -237,9 +300,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   };
 
   const handleDownloadJsonBackup = async () => {
-    if (finalBackupList.length === 0) return;
+    if (finalBackupList.length === 0 || deletingAfterBackup) return;
     setRunningBackup('json');
     setBackupNotice(null);
+    setConfirmingDelete(false);
     try {
       const attachmentsMap = includePhotosInJson
         ? await ensureAttachmentsLoaded(finalBackupList)
@@ -332,9 +396,12 @@ export const BackupModal: React.FC<BackupModalProps> = ({
       link.click();
       document.body.removeChild(link);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+      setBackedUpFingerprint(currentFingerprint);
+      setBackedUpFormatLabel(includePhotosInJson ? 'JSON (لەگەڵ وێنەکان)' : 'JSON');
       setBackupNotice({
         type: 'ok',
-        text: `باکئاپی تەواوی ${finalBackupList.length} فۆرم بە سەرکەوتوویی داگیرا.`,
+        text: `باکئاپی تەواوی ${finalBackupList.length} فۆرم بە سەرکەوتوویی داگیرا. ئێستا دەتوانیت لە خوارەوە ئەم فۆرمانە لە داتابەیس بسڕیتەوە.`,
       });
     } catch (err) {
       console.error('JSON backup failed:', err);
@@ -345,13 +412,16 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   };
 
   const handleDownloadCsvBackup = () => {
-    if (finalBackupList.length === 0) return;
+    if (finalBackupList.length === 0 || deletingAfterBackup) return;
     setRunningBackup('csv');
+    setConfirmingDelete(false);
     try {
       exportSubmissionsToExcelCsv(finalBackupList, buildBackupFilename('csv'));
+      setBackedUpFingerprint(currentFingerprint);
+      setBackedUpFormatLabel('Excel (CSV)');
       setBackupNotice({
         type: 'ok',
-        text: `باکئاپی Excel بۆ ${finalBackupList.length} فۆرم بە سەرکەوتوویی داگیرا.`,
+        text: `باکئاپی Excel بۆ ${finalBackupList.length} فۆرم بە سەرکەوتوویی داگیرا. ئێستا دوگمەی سڕینەوەی داتا لە خوارەوە کرایەوە.`,
       });
     } finally {
       setRunningBackup('');
@@ -359,14 +429,59 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   };
 
   const handleDownloadPdfBackup = async () => {
-    if (finalBackupList.length === 0) return;
+    if (finalBackupList.length === 0 || deletingAfterBackup) return;
     setRunningBackup('pdf');
     setBackupNotice(null);
+    setConfirmingDelete(false);
     try {
-      onClose();
       await onExportPdf(finalBackupList, buildBackupFilename('pdf'));
+      setBackedUpFingerprint(currentFingerprint);
+      setBackedUpFormatLabel('PDF');
+      setBackupNotice({
+        type: 'ok',
+        text: `باکئاپی PDF بۆ ${finalBackupList.length} فۆرم بە سەرکەوتوویی داگیرا. ئێستا دەتوانیت لە خوارەوە ئەم فۆرمانە لە داتابەیس بسڕیتەوە.`,
+      });
+    } catch (err) {
+      console.error('PDF backup failed:', err);
+      setBackupNotice({ type: 'err', text: 'کێشەیەک لە دروستکردنی فایلی PDFدا ڕوویدا.' });
     } finally {
       setRunningBackup('');
+    }
+  };
+
+  const handleConfirmDeleteAfterBackup = async () => {
+    if (!isCurrentSelectionBackedUp || deletingAfterBackup || Boolean(runningBackup)) return;
+    setDeletingAfterBackup(true);
+    setDeleteProgress({ done: 0, total: finalBackupList.length });
+    setBackupNotice(null);
+    try {
+      const deletedCount = await onBulkDeleteAfterBackup(
+        finalBackupList,
+        !keepPhoneLocks,
+        (done, total) => {
+          setDeleteProgress({ done, total });
+        }
+      );
+      setConfirmingDelete(false);
+      setBackedUpFingerprint('');
+      setBackedUpFormatLabel('');
+      setDeleteProgress(null);
+      setBackupNotice({
+        type: 'ok',
+        text: `${deletedCount} فۆرم لە داتابەیس سڕانەوە و قەبارەی داتابەیس بەتاڵ کرایەوە.`,
+      });
+      if (deletedCount >= submissions.length) {
+        onClose();
+      }
+    } catch (err) {
+      console.error('Bulk delete after backup failed:', err);
+      setBackupNotice({
+        type: 'err',
+        text: 'کێشەیەک لە سڕینەوەی هەندێک فۆرم ڕوویدا؛ تکایە نوێکردنەوە بکە و دووبارە هەوڵ بدەوە.',
+      });
+    } finally {
+      setDeletingAfterBackup(false);
+      setDeleteProgress(null);
     }
   };
 
@@ -379,10 +494,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             <Database className="w-4 h-4 text-[#A97250]" />
             <div>
               <h2 className="text-sm sm:text-base font-bold text-neutral-900">
-                باکئاپ کردنی فۆرمەکان
+                باکئاپ و بەتاڵکردنەوەی داتابەیس
               </h2>
               <p className="text-[11.5px] text-neutral-500">
-                هەڵگرتنی باکئاپ بەپێی ژمارە، بەروار، تەمەن، لێژنە/گرووپ یان هەر فلتەرێکی تر
+                سەرەتا باکئاپی داتاکان هەڵبگرە، پاشان بە دڵنیاییەوە لە داتابەیس بیسڕەوە
               </p>
             </div>
           </div>
@@ -390,8 +505,9 @@ export const BackupModal: React.FC<BackupModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            disabled={deletingAfterBackup}
             aria-label="داخستن"
-            className="p-1.5 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-200/70 rounded-md cursor-pointer"
+            className="p-1.5 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-200/70 disabled:opacity-40 rounded-md cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -399,12 +515,61 @@ export const BackupModal: React.FC<BackupModalProps> = ({
 
         {/* Scrollable Body */}
         <div className="p-5 overflow-y-auto space-y-5">
+          {/* Storage Status Strip inside Modal */}
+          <div
+            className={`rounded-lg border px-4 py-3 space-y-2 ${
+              storageStats.level === 'critical'
+                ? 'bg-red-50 border-red-200'
+                : storageStats.level === 'warning'
+                  ? 'bg-amber-50 border-amber-200'
+                  : 'bg-neutral-50 border-neutral-200'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5 font-bold text-neutral-900">
+                {storageStats.level !== 'normal' && (
+                  <AlertTriangle
+                    className={`w-4 h-4 shrink-0 ${
+                      storageStats.level === 'critical' ? 'text-red-600' : 'text-amber-600'
+                    }`}
+                  />
+                )}
+                <span>قەبارەی بەکارهاتووی داتابەیس:</span>
+              </div>
+              <span className="font-bold tabular-nums text-neutral-800">
+                {storageStats.usedMb} MB لە {storageStats.limitMb} MB ({storageStats.percent}%)
+              </span>
+            </div>
+            <div className="w-full h-2 bg-white border border-neutral-200 rounded-full overflow-hidden">
+              <div
+                className={`h-full transition-all ${
+                  storageStats.level === 'critical'
+                    ? 'bg-red-600'
+                    : storageStats.level === 'warning'
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-600'
+                }`}
+                style={{ width: `${Math.min(100, Math.max(storageStats.usedBytes > 0 ? 2 : 0, storageStats.percent))}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-neutral-600 leading-relaxed">
+              {storageStats.level === 'critical'
+                ? 'داتابەیس زۆر نزیکە لە پڕبوونەوە! تکایە دەستبەجێ باکئاپی تەواو (JSON) دابگرە و فۆرمە کۆنەکان بسڕەوە بۆ ئەوەی فۆرمی نوێ بێ کێشە وەربگیرێت.'
+                : storageStats.level === 'warning'
+                  ? 'قەبارەی داتابەیس گەیشتووەتە ئاستی ئاگادارکردنەوە؛ پێش پڕبوونەوە باکئاپ هەڵبگرە و داتای کۆن بسڕەوە.'
+                  : `شوێنی ماوە بۆ نزیکەی ${storageStats.estimatedRemainingForms} فۆرمی تر. هەر کاتێک ویستت دەتوانیت باکئاپ بگریت و داتابەیس پاک بکەیتەوە.`}
+            </p>
+          </div>
+
           {/* Source Selector (if rows were checked) */}
           {selectedSubmissions.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 p-2.5 bg-neutral-50 border border-neutral-200 rounded-md">
               <button
                 type="button"
-                onClick={() => setSourceMode('selected')}
+                onClick={() => {
+                  setSourceMode('selected');
+                  setConfirmingDelete(false);
+                }}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors cursor-pointer ${
                   sourceMode === 'selected'
                     ? 'bg-[#A97250] text-white border-[#A97250]'
@@ -415,7 +580,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setSourceMode('filters')}
+                onClick={() => {
+                  setSourceMode('filters');
+                  setConfirmingDelete(false);
+                }}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors cursor-pointer ${
                   sourceMode === 'filters'
                     ? 'bg-[#A97250] text-white border-[#A97250]'
@@ -430,12 +598,15 @@ export const BackupModal: React.FC<BackupModalProps> = ({
           {/* Section 1: By Number / Count / Range */}
           <div className="space-y-2.5 border border-neutral-200 rounded-lg p-3.5 bg-neutral-50/60">
             <div className="text-xs font-bold text-neutral-800">
-              ١. هەڵبژاردنی باکئاپ بە ژمارە (بڕ یان ڕەنجی ژمارەیی)
+              ١. هەڵبژاردنی فۆرمەکان بە ژمارە (بڕ یان ڕەنجی ژمارەیی)
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
-                onClick={() => setCountMode('all')}
+                onClick={() => {
+                  setCountMode('all');
+                  setConfirmingDelete(false);
+                }}
                 className={`px-3 py-2 text-xs font-semibold rounded-md border transition-colors cursor-pointer ${
                   countMode === 'all'
                     ? 'bg-neutral-900 text-white border-neutral-900'
@@ -446,7 +617,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setCountMode('latest')}
+                onClick={() => {
+                  setCountMode('latest');
+                  setConfirmingDelete(false);
+                }}
                 className={`px-3 py-2 text-xs font-semibold rounded-md border transition-colors cursor-pointer ${
                   countMode === 'latest'
                     ? 'bg-neutral-900 text-white border-neutral-900'
@@ -457,7 +631,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setCountMode('range')}
+                onClick={() => {
+                  setCountMode('range');
+                  setConfirmingDelete(false);
+                }}
                 className={`px-3 py-2 text-xs font-semibold rounded-md border transition-colors cursor-pointer ${
                   countMode === 'range'
                     ? 'bg-neutral-900 text-white border-neutral-900'
@@ -478,9 +655,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   inputMode="numeric"
                   dir="ltr"
                   value={latestCount}
-                  onChange={(e) =>
-                    setLatestCount(e.target.value.replace(/[^\d٠-٩۰-۹]/g, '').slice(0, 5))
-                  }
+                  onChange={(e) => {
+                    setLatestCount(e.target.value.replace(/[^\d٠-٩۰-۹]/g, '').slice(0, 5));
+                    setConfirmingDelete(false);
+                  }}
                   placeholder="50"
                   className="w-28 px-2.5 py-1.5 text-xs text-center bg-white border border-neutral-300 rounded-md focus:outline-none focus:border-[#A97250] tabular-nums"
                 />
@@ -497,9 +675,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                     inputMode="numeric"
                     dir="ltr"
                     value={rangeFrom}
-                    onChange={(e) =>
-                      setRangeFrom(e.target.value.replace(/[^\d٠-٩۰-۹]/g, '').slice(0, 5))
-                    }
+                    onChange={(e) => {
+                      setRangeFrom(e.target.value.replace(/[^\d٠-٩۰-۹]/g, '').slice(0, 5));
+                      setConfirmingDelete(false);
+                    }}
                     placeholder="1"
                     className="w-24 px-2.5 py-1.5 text-xs text-center bg-white border border-neutral-300 rounded-md focus:outline-none focus:border-[#A97250] tabular-nums"
                   />
@@ -511,9 +690,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                     inputMode="numeric"
                     dir="ltr"
                     value={rangeTo}
-                    onChange={(e) =>
-                      setRangeTo(e.target.value.replace(/[^\d٠-٩۰-۹]/g, '').slice(0, 5))
-                    }
+                    onChange={(e) => {
+                      setRangeTo(e.target.value.replace(/[^\d٠-٩۰-۹]/g, '').slice(0, 5));
+                      setConfirmingDelete(false);
+                    }}
                     placeholder="50"
                     className="w-24 px-2.5 py-1.5 text-xs text-center bg-white border border-neutral-300 rounded-md focus:outline-none focus:border-[#A97250] tabular-nums"
                   />
@@ -525,7 +705,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             )}
           </div>
 
-          {/* Section 2: All Filter Criteria (Date, Age, Committee, Status, Gender, Education, etc.) */}
+          {/* Section 2: All Filter Criteria */}
           {sourceMode === 'filters' && (
             <div className="space-y-3 border border-neutral-200 rounded-lg p-3.5">
               <div className="flex items-center justify-between gap-2">
@@ -553,7 +733,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                     <input
                       type="text"
                       value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        setConfirmingDelete(false);
+                      }}
                       placeholder="ئارەزوومەندانە: وشەیەک بۆ فلتەرکردن بنووسە..."
                       className="w-full pr-8 pl-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
                     />
@@ -567,7 +750,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   </label>
                   <select
                     value={committeeFilter}
-                    onChange={(e) => setCommitteeFilter(e.target.value)}
+                    onChange={(e) => {
+                      setCommitteeFilter(e.target.value);
+                      setConfirmingDelete(false);
+                    }}
                     className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
                   >
                     <option value="">هەموو لێژنە و گرووپە چالاکەکان</option>
@@ -606,7 +792,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   </label>
                   <select
                     value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
+                    onChange={(e) => {
+                      setStatusFilter(e.target.value);
+                      setConfirmingDelete(false);
+                    }}
                     className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
                   >
                     <option value="">هەموو دۆخەکان</option>
@@ -625,7 +814,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   <input
                     type="date"
                     value={dateFrom}
-                    onChange={(e) => setDateFrom(e.target.value)}
+                    onChange={(e) => {
+                      setDateFrom(e.target.value);
+                      setConfirmingDelete(false);
+                    }}
                     className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250] tabular-nums"
                   />
                 </div>
@@ -638,7 +830,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   <input
                     type="date"
                     value={dateTo}
-                    onChange={(e) => setDateTo(e.target.value)}
+                    onChange={(e) => {
+                      setDateTo(e.target.value);
+                      setConfirmingDelete(false);
+                    }}
                     className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250] tabular-nums"
                   />
                 </div>
@@ -650,7 +845,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   </label>
                   <select
                     value={ageRangeFilter}
-                    onChange={(e) => setAgeRangeFilter(e.target.value)}
+                    onChange={(e) => {
+                      setAgeRangeFilter(e.target.value);
+                      setConfirmingDelete(false);
+                    }}
                     className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
                   >
                     <option value="">هەموو تەمەنەکان</option>
@@ -674,9 +872,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                       dir="ltr"
                       maxLength={3}
                       value={ageMin}
-                      onChange={(e) =>
-                        setAgeMin(e.target.value.replace(/[^\d٠-٩۰-۹]/g, '').slice(0, 3))
-                      }
+                      onChange={(e) => {
+                        setAgeMin(e.target.value.replace(/[^\d٠-٩۰-۹]/g, '').slice(0, 3));
+                        setConfirmingDelete(false);
+                      }}
                       placeholder="لە"
                       className="w-full px-2 py-1.5 text-xs text-center bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250] tabular-nums"
                     />
@@ -686,9 +885,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                       dir="ltr"
                       maxLength={3}
                       value={ageMax}
-                      onChange={(e) =>
-                        setAgeMax(e.target.value.replace(/[^\d٠-٩۰-۹]/g, '').slice(0, 3))
-                      }
+                      onChange={(e) => {
+                        setAgeMax(e.target.value.replace(/[^\d٠-٩۰-۹]/g, '').slice(0, 3));
+                        setConfirmingDelete(false);
+                      }}
                       placeholder="تا"
                       className="w-full px-2 py-1.5 text-xs text-center bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250] tabular-nums"
                     />
@@ -702,7 +902,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   </label>
                   <select
                     value={educationFilter}
-                    onChange={(e) => setEducationFilter(e.target.value)}
+                    onChange={(e) => {
+                      setEducationFilter(e.target.value);
+                      setConfirmingDelete(false);
+                    }}
                     className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
                   >
                     <option value="">هەموو ئاستەکان</option>
@@ -721,7 +924,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   </label>
                   <select
                     value={genderFilter}
-                    onChange={(e) => setGenderFilter(e.target.value)}
+                    onChange={(e) => {
+                      setGenderFilter(e.target.value);
+                      setConfirmingDelete(false);
+                    }}
                     className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
                   >
                     <option value="">هەمووی</option>
@@ -737,7 +943,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   </label>
                   <select
                     value={partyFilter}
-                    onChange={(e) => setPartyFilter(e.target.value)}
+                    onChange={(e) => {
+                      setPartyFilter(e.target.value);
+                      setConfirmingDelete(false);
+                    }}
                     className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
                   >
                     <option value="">هەمووی</option>
@@ -753,7 +962,10 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   </label>
                   <select
                     value={voterFilter}
-                    onChange={(e) => setVoterFilter(e.target.value)}
+                    onChange={(e) => {
+                      setVoterFilter(e.target.value);
+                      setConfirmingDelete(false);
+                    }}
                     className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
                   >
                     <option value="">هەمووی</option>
@@ -765,20 +977,71 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             </div>
           )}
 
-          {/* Live Summary Bar */}
-          <div className="bg-[#FAF5F1] border border-[#E5D3C5] rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs sm:text-sm font-bold text-[#7d5034] tabular-nums">
-              ژمارەی فۆرمە ئامادەکراوەکان بۆ باکئاپ: {finalBackupList.length} فۆرم
+          {/* Step 1: Download Backup */}
+          <div className="space-y-3 border border-[#E5D3C5] bg-[#FAF5F1] rounded-lg p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs sm:text-sm font-bold text-[#7d5034] tabular-nums">
+                  هەنگاوی ١: هەڵگرتنی باکئاپ ({finalBackupList.length} فۆرم · نزیکەی{' '}
+                  {formatStorageMb(estimatedFreedBytes)} MB)
+                </div>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-neutral-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={includePhotosInJson}
+                  onChange={(e) => setIncludePhotosInJson(e.target.checked)}
+                  className="accent-[#A97250] w-3.5 h-3.5 cursor-pointer"
+                />
+                <span>وێنەکانیش (ناسنامە و کەسی) لە JSONدا هەڵبگیرێت</span>
+              </label>
             </div>
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-neutral-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={includePhotosInJson}
-                onChange={(e) => setIncludePhotosInJson(e.target.checked)}
-                className="accent-[#A97250] w-3.5 h-3.5 cursor-pointer"
-              />
-              <span>وێنەکانیش (ناسنامە و کەسی) لە باکئاپی JSONدا هەڵبگیرێت</span>
-            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => void handleDownloadJsonBackup()}
+                disabled={
+                  finalBackupList.length === 0 || Boolean(runningBackup) || deletingAfterBackup
+                }
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 rounded-md transition-colors cursor-pointer"
+              >
+                {runningBackup === 'json' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileJson className="w-4 h-4" />
+                )}
+                باکئاپی تەواو (JSON)
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadCsvBackup}
+                disabled={
+                  finalBackupList.length === 0 || Boolean(runningBackup) || deletingAfterBackup
+                }
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-emerald-900 bg-white border border-emerald-300 hover:bg-emerald-50 disabled:opacity-50 rounded-md transition-colors cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                باکئاپی Excel (CSV)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleDownloadPdfBackup()}
+                disabled={
+                  finalBackupList.length === 0 || Boolean(runningBackup) || deletingAfterBackup
+                }
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-50 rounded-md transition-colors cursor-pointer"
+              >
+                {runningBackup === 'pdf' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileText className="w-4 h-4" />
+                )}
+                باکئاپی فۆرمەکان (PDF)
+              </button>
+            </div>
           </div>
 
           {backupNotice && (
@@ -793,45 +1056,119 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             </div>
           )}
 
-          {/* Backup Format Action Buttons */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <button
-              type="button"
-              onClick={() => void handleDownloadJsonBackup()}
-              disabled={finalBackupList.length === 0 || Boolean(runningBackup)}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 rounded-md transition-colors cursor-pointer"
-            >
-              {runningBackup === 'json' ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <FileJson className="w-4 h-4" />
+          {/* Step 2: Safe Delete Data from Database (strictly unlocked ONLY after Step 1 backup) */}
+          <div
+            className={`space-y-3 rounded-lg border p-4 transition-colors ${
+              isCurrentSelectionBackedUp
+                ? 'bg-red-50/60 border-red-200'
+                : 'bg-neutral-50 border-neutral-200'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-neutral-900">
+                {isCurrentSelectionBackedUp ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                ) : (
+                  <Lock className="w-4 h-4 text-neutral-500 shrink-0" />
+                )}
+                <span>هەنگاوی ٢: سڕینەوەی داتاکان لە داتابەیس (دوای هەڵگرتنی باکئاپ)</span>
+              </div>
+              {isCurrentSelectionBackedUp && (
+                <span className="text-[11px] font-bold text-emerald-800">
+                  باکئاپ هەڵگیرا ({backedUpFormatLabel})
+                </span>
               )}
-              باکئاپی تەواو (JSON)
-            </button>
+            </div>
 
-            <button
-              type="button"
-              onClick={handleDownloadCsvBackup}
-              disabled={finalBackupList.length === 0 || Boolean(runningBackup)}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-emerald-900 bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 disabled:opacity-50 rounded-md transition-colors cursor-pointer"
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              باکئاپی Excel (CSV)
-            </button>
+            {!isCurrentSelectionBackedUp ? (
+              <p className="text-xs text-neutral-600 leading-relaxed">
+                بۆ پاراستنی داتاکانت لە لەناوچوون، سەرەتا لە هەنگاوی ١ باکئاپی ئەم فۆرمانە دابگرە (باشترین جۆر: باکئاپی تەواوی JSON لەگەڵ وێنەکان). هەر کە باکئاپت داگرت، دوگمەی سڕینەوەی داتابەیس ڕاستەوخۆ لێرەدا دەکرێتەوە.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-xs text-neutral-700 leading-relaxed">
+                  باکئاپی <strong className="tabular-nums">{finalBackupList.length}</strong> فۆرم هەڵگیرا. بە سڕینەوەی ئەم فۆرمانە لە داتابەیس، نزیکەی{' '}
+                  <strong className="tabular-nums">
+                    {formatStorageMb(estimatedFreedBytes)} MB
+                  </strong>{' '}
+                  شوێن لە داتابەیس بەتاڵ دەبێتەوە.
+                </p>
 
-            <button
-              type="button"
-              onClick={() => void handleDownloadPdfBackup()}
-              disabled={finalBackupList.length === 0 || Boolean(runningBackup)}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-[#A97250] hover:bg-[#915E3F] disabled:opacity-50 rounded-md transition-colors cursor-pointer"
-            >
-              {runningBackup === 'pdf' ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <FileText className="w-4 h-4" />
-              )}
-              باکئاپی فۆرمەکان (PDF)
-            </button>
+                <label className="flex items-start gap-2 text-xs text-neutral-800 bg-white border border-neutral-200 rounded-md p-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={keepPhoneLocks}
+                    onChange={(e) => setKeepPhoneLocks(e.target.checked)}
+                    disabled={deletingAfterBackup}
+                    className="accent-[#A97250] w-3.5 h-3.5 mt-0.5 cursor-pointer shrink-0"
+                  />
+                  <span className="leading-relaxed">
+                    <strong className="block text-neutral-900">
+                      ژمارە مۆبایلەکان بە قوفڵکراوی بمێننەوە (پێشنیارکراو)
+                    </strong>
+                    <span className="text-[11px] text-neutral-500">
+                      ڕێگری لە دووبارە ناردنەوەی هەمان ژمارە مۆبایل دەکات و نزیکەی هیچ قەبارەیەک لە داتابەیس ناگرێت. ئەگەر لایببەیت، ئەو ژمارانە دەتوانن دووبارە فۆرم پڕ بکەنەوە.
+                    </span>
+                  </span>
+                </label>
+
+                {deletingAfterBackup && deleteProgress ? (
+                  <div className="bg-white border border-red-200 rounded-md p-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-semibold text-red-800">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        سڕینەوەی فۆرمەکان لە داتابەیس...
+                      </span>
+                      <span className="tabular-nums">
+                        {deleteProgress.done} لە {deleteProgress.total}
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 bg-red-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-red-600 transition-all"
+                        style={{
+                          width: `${Math.round((deleteProgress.done / Math.max(1, deleteProgress.total)) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : confirmingDelete ? (
+                  <div className="bg-white border border-red-300 rounded-md p-3 flex flex-wrap items-center justify-between gap-2.5">
+                    <span className="text-xs font-bold text-red-800">
+                      دڵنیایت لە سڕینەوەی یەکجارەکی {finalBackupList.length} فۆرم لە داتابەیس؟
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDelete(false)}
+                        className="px-3 py-1.5 text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-md cursor-pointer"
+                      >
+                        پاشگەزبوونەوە
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleConfirmDeleteAfterBackup()}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-md cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        بەڵێ، بیانسڕەوە
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingDelete(true)}
+                    disabled={Boolean(runningBackup) || finalBackupList.length === 0}
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-md transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    سڕینەوەی {finalBackupList.length} فۆرم لە داتابەیس (بەتاڵکردنەوەی ~
+                    {formatStorageMb(estimatedFreedBytes)} MB)
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

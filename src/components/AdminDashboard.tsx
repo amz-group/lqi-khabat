@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  AlertTriangle,
   CheckCheck,
   CheckSquare,
   Database,
@@ -10,6 +11,7 @@ import {
   FileSpreadsheet,
   FileText,
   Filter,
+  HardDrive,
   ImageDown,
   KeyRound,
   Loader2,
@@ -38,6 +40,7 @@ import {
 import {
   backfillLegacyPhoneLocks,
   bulkApproveSubmissions,
+  bulkDeleteSubmissionsWithAttachments,
   deleteSubmissionWithAttachments,
   DuplicateMobileError,
   fetchSubmissionAttachments,
@@ -49,6 +52,7 @@ import { exportSheetElementsToPdf } from '../lib/pdfExport';
 import { waitForImagesReady } from '../lib/imageUtils';
 import { exportSubmissionsToExcelCsv } from '../lib/ksyTransfer';
 import { sanitizeMobileInput, sanitizeNationalIdInput } from '../lib/phoneUtils';
+import { computeDatabaseStorageStats, formatStorageMb } from '../lib/storageEstimator';
 import {
   ACTIVITY_GROUP_OPTIONS,
   getFullName,
@@ -214,6 +218,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [transferSubmission, setTransferSubmission] = useState<SubmissionRecord | null>(null);
   const [transferLoadingAttachments, setTransferLoadingAttachments] = useState(false);
   const [showBackupModal, setShowBackupModal] = useState(false);
+  const [backupCleanupMode, setBackupCleanupMode] = useState(false);
   const [approvingAll, setApprovingAll] = useState(false);
   const [actionToast, setActionToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -385,6 +390,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     };
   }, [submissions, filteredSubmissions.length]);
 
+  const storageStats = useMemo(
+    () => computeDatabaseStorageStats(submissions, attachmentsBySubId),
+    [submissions, attachmentsBySubId]
+  );
+
   const targetBatchList = useMemo(() => {
     if (selectedIds.size > 0) {
       return filteredSubmissions.filter((s) => selectedIds.has(s.id));
@@ -431,7 +441,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         !updatedMap[item.id]
       ) {
         try {
-          const atts = await fetchSubmissionAttachments(item.id, item.storageBackend);
+          const atts = await fetchSubmissionAttachments(item.id);
           updatedMap[item.id] = atts;
         } catch (err) {
           console.error('Attachment load error for', item.id, err);
@@ -489,7 +499,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if ((sub.idPhotoCount > 0 || sub.hasPersonalPhoto) && !attachmentsBySubId[sub.id]) {
       setModalLoadingAttachments(true);
       try {
-        const atts = await fetchSubmissionAttachments(sub.id, sub.storageBackend);
+        const atts = await fetchSubmissionAttachments(sub.id);
         setAttachmentsBySubId((prev) => ({ ...prev, [sub.id]: atts }));
       } catch (err) {
         console.error(err);
@@ -537,7 +547,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if ((sub.idPhotoCount > 0 || sub.hasPersonalPhoto) && !attachmentsBySubId[sub.id]) {
       setTransferLoadingAttachments(true);
       try {
-        const atts = await fetchSubmissionAttachments(sub.id, sub.storageBackend);
+        const atts = await fetchSubmissionAttachments(sub.id);
         setAttachmentsBySubId((prev) => ({ ...prev, [sub.id]: atts }));
       } catch (err) {
         console.error(err);
@@ -586,8 +596,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           mergedDraft,
           editStatus,
           activeSubmission.mobileNumber,
-          activeSubmission.mobileHash,
-          activeSubmission.storageBackend
+          activeSubmission.mobileHash
         );
 
         const updatedRecord: SubmissionRecord = {
@@ -608,14 +617,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         return;
       }
 
-      await updateSubmissionAdminFields(
-        activeSubmission.id,
-        {
-          status: editStatus,
-          secretariatOffice: editSecretariat,
-        },
-        activeSubmission.storageBackend
-      );
+      await updateSubmissionAdminFields(activeSubmission.id, {
+        status: editStatus,
+        secretariatOffice: editSecretariat,
+      });
       setSubmissions((prev) =>
         prev.map((s) =>
           s.id === activeSubmission.id
@@ -683,9 +688,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         id,
         target?.mobileNumber,
         target?.mobileHash,
-        target?.storageBackend
+        true
       );
       setSubmissions((prev) => prev.filter((s) => s.id !== id));
+      setAttachmentsBySubId((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
       setSelectedIds((prev) => {
         const next = new Set(prev);
         next.delete(id);
@@ -702,6 +713,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setDeletingId(null);
     }
+  };
+
+  const handleBulkDeleteAfterBackup = async (
+    items: SubmissionRecord[],
+    releasePhoneLocks: boolean,
+    onProgress: (done: number, total: number) => void
+  ): Promise<number> => {
+    const deletedCount = await bulkDeleteSubmissionsWithAttachments(
+      items,
+      { releasePhoneLocks },
+      onProgress
+    );
+    const deletedIds = new Set(items.map((s) => s.id));
+    setSubmissions((prev) => prev.filter((s) => !deletedIds.has(s.id)));
+    setAttachmentsBySubId((prev) => {
+      const next = { ...prev };
+      deletedIds.forEach((id) => {
+        delete next[id];
+      });
+      return next;
+    });
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      deletedIds.forEach((id) => next.delete(id));
+      return next;
+    });
+    if (activeSubmission && deletedIds.has(activeSubmission.id)) {
+      setActiveSubmission(null);
+      setIsEditingForm(false);
+      setEditFormDraft(null);
+    }
+    setActionToast({
+      type: 'ok',
+      text: `${deletedCount} فۆرم دوای هەڵگرتنی باکئاپ بە سەرکەوتوویی لە داتابەیس سڕانەوە.`,
+    });
+    return deletedCount;
   };
 
   const handlePrintForms = async (items: SubmissionRecord[]) => {
@@ -1202,12 +1249,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <button
               type="button"
-              onClick={() => setShowBackupModal(true)}
+              onClick={() => {
+                setBackupCleanupMode(false);
+                setShowBackupModal(true);
+              }}
               disabled={submissions.length === 0 || Boolean(busyAction)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Database className="w-3.5 h-3.5" />
-              باکئاپ
+              باکئاپ و پاککردنەوە
             </button>
 
             <button
@@ -1292,6 +1342,51 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
+        {/* Pre-Full Database Storage Warning Alert (shows automatically at >= 70% capacity) */}
+        {storageStats.level !== 'normal' && (
+          <div
+            className={`rounded-lg border px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+              storageStats.level === 'critical'
+                ? 'bg-red-50 border-red-300 text-red-950'
+                : 'bg-amber-50 border-amber-300 text-amber-950'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle
+                className={`w-5 h-5 shrink-0 mt-0.5 ${
+                  storageStats.level === 'critical' ? 'text-red-600' : 'text-amber-600'
+                }`}
+              />
+              <div className="space-y-0.5">
+                <div className="text-sm font-bold">
+                  {storageStats.level === 'critical'
+                    ? `ئاگاداری بەپەلە: داتابەیس خەریکە پڕ دەبێت (${storageStats.percent}% بەکارهاتووە)`
+                    : `ئاگاداری پێش پڕبوونەوەی داتابەیس (${storageStats.percent}% بەکارهاتووە)`}
+                </div>
+                <p className="text-xs leading-relaxed opacity-90">
+                  نزیکەی {storageStats.usedMb} MB لە کۆی {storageStats.limitMb} MB بەکارهاتووە (شوێن ماوە بۆ نزیکەی{' '}
+                  {storageStats.estimatedRemainingForms} فۆرمی تر). تکایە پێش پڕبوونەوەی تەواو، سەرەتا باکئاپی داتاکان هەڵبگرە و پاشان فۆرمە کۆنەکان لە داتابەیس بسڕەوە.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setBackupCleanupMode(true);
+                setShowBackupModal(true);
+              }}
+              className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-white rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                storageStats.level === 'critical'
+                  ? 'bg-red-600 hover:bg-red-700'
+                  : 'bg-amber-700 hover:bg-amber-800'
+              }`}
+            >
+              <Database className="w-3.5 h-3.5" />
+              هەڵگرتنی باکئاپ و سڕینەوەی داتا
+            </button>
+          </div>
+        )}
+
         {/* 4-Column Flat KPI Strip (Single elevation, hairline divided) */}
         <div className="bg-white border border-neutral-200 rounded-lg grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x lg:divide-x-reverse divide-neutral-200">
           <div className="p-4 sm:p-5">
@@ -1321,6 +1416,58 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               {kpiCounts.approvedCount}
             </div>
           </div>
+        </div>
+
+        {/* Compact Database Storage Gauge & Safe Cleanup Entry */}
+        <div className="bg-white border border-neutral-200 rounded-lg px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex-1 min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="inline-flex items-center gap-1.5 font-bold text-neutral-800">
+                <HardDrive className="w-3.5 h-3.5 text-[#A97250]" />
+                <span>قەبارەی داتابەیس</span>
+              </div>
+              <div className="text-neutral-600 tabular-nums">
+                <span className="font-bold text-neutral-900">
+                  {formatStorageMb(storageStats.usedBytes)} MB
+                </span>{' '}
+                لە {storageStats.limitMb} MB ({storageStats.percent}%) · شوێن ماوە بۆ نزیکەی{' '}
+                <span className="font-semibold text-neutral-800">
+                  {storageStats.estimatedRemainingForms}
+                </span>{' '}
+                فۆرمی تر
+              </div>
+            </div>
+            <div className="w-full h-2 bg-neutral-100 rounded-full overflow-hidden">
+              <div
+                className={`h-full transition-all ${
+                  storageStats.level === 'critical'
+                    ? 'bg-red-600'
+                    : storageStats.level === 'warning'
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-600'
+                }`}
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.max(storageStats.usedBytes > 0 ? 1.5 : 0, storageStats.percent)
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setBackupCleanupMode(true);
+              setShowBackupModal(true);
+            }}
+            disabled={submissions.length === 0 || Boolean(busyAction)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-neutral-800 bg-neutral-50 border border-neutral-300 hover:bg-neutral-100 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Database className="w-3.5 h-3.5 text-[#A97250]" />
+            باکئاپ و بەتاڵکردنەوەی داتابەیس
+          </button>
         </div>
 
         {/* Filter Bar */}
@@ -2292,11 +2439,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onDownloadImages={(sub) => void handleDownloadSubmissionImages(sub)}
       />
 
-      {/* Flexible Backup Modal (by number/range, date, age, committee, or any filter) */}
+      {/* Flexible Backup & Safe Post-Backup Delete Modal */}
       {showBackupModal && (
         <BackupModal
           submissions={submissions}
           selectedSubmissions={selectedSubmissionsList}
+          attachmentsBySubId={attachmentsBySubId}
+          storageStats={storageStats}
+          initialCleanupMode={backupCleanupMode}
           initialFilters={{
             searchQuery,
             committeeFilter,
@@ -2315,6 +2465,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           toIsoDate={toIsoDate}
           ensureAttachmentsLoaded={ensureAttachmentsLoaded}
           onExportPdf={handleExportPdf}
+          onBulkDeleteAfterBackup={handleBulkDeleteAfterBackup}
           onClose={() => setShowBackupModal(false)}
         />
       )}
