@@ -1,13 +1,19 @@
 import React, { useRef, useState } from 'react';
 import { AlertTriangle, Camera, CheckCircle2, Upload, X } from 'lucide-react';
 import {
+  ACTIVITY_GROUP_OPTIONS,
   EDUCATION_LEVEL_OPTIONS,
   FIELD_MAX_LENGTHS,
+  REPRESENTATIVE_SCHOOL_OPTIONS,
   type LocalAttachmentDraft,
   type MembershipFormData,
   type SubmissionAttachment,
 } from '../types/form';
-import { compressImageFile } from '../lib/imageUtils';
+import {
+  compressImageFile,
+  MAX_IMAGE_FILE_SIZE_BYTES,
+  MAX_IMAGE_FILE_SIZE_KB,
+} from '../lib/imageUtils';
 import { sanitizeMobileInput, sanitizeNationalIdInput } from '../lib/phoneUtils';
 import { BirthDateInput } from './BirthDateInput';
 import { CameraCaptureModal } from './CameraCaptureModal';
@@ -77,32 +83,34 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
   };
 
   const handleIdFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0 || !onAddIdPhotos) return;
+    const file = e.target.files?.[0];
+    if (!file || !onAddIdPhotos) return;
     setUploadError('');
 
-    const remainingSlots = Math.max(0, 4 - idPhotos.length);
-    if (remainingSlots === 0) {
-      setUploadError('دەتوانیت زۆرترین ٤ وێنەی ناسنامە باربکەیت.');
+    if (idPhotos.length >= 1) {
+      setUploadError('تەنها ڕێگە بە دانانی یەک وێنەی ناسنامە دەدرێت.');
       e.target.value = '';
       return;
     }
 
-    const selected = Array.from(files).slice(0, remainingSlots);
+    if (!file.type.startsWith('image/')) {
+      setUploadError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
+      e.target.value = '';
+      return;
+    }
+
+    if (file.size > MAX_IMAGE_FILE_SIZE_BYTES) {
+      setUploadError(
+        `قەبارەی وێنەی ناسنامە نابێت لە ${MAX_IMAGE_FILE_SIZE_KB} KB زیاتر بێت؛ تکایە وێنەیەکی بچووکتر هەڵبژێرە.`
+      );
+      e.target.value = '';
+      return;
+    }
+
     setCompressingKind('id_card');
     try {
-      const processed: LocalAttachmentDraft[] = [];
-      for (const file of selected) {
-        if (!file.type.startsWith('image/')) {
-          setUploadError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
-          continue;
-        }
-        const compressed = await compressImageFile(file, 'id_card', 1100);
-        processed.push(compressed);
-      }
-      if (processed.length > 0) {
-        onAddIdPhotos(processed);
-      }
+      const compressed = await compressImageFile(file, 'id_card', 1100);
+      onAddIdPhotos([compressed]);
     } catch {
       setUploadError('کێشەیەک لە بارکردنی وێنەدا ڕوویدا، تکایە وێنەیەکی تر تاقی بکەوە.');
     } finally {
@@ -116,8 +124,22 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
     if (!file || !onSetPersonalPhoto) return;
     setUploadError('');
 
+    if (personalPhoto) {
+      setUploadError('تەنها ڕێگە بە دانانی یەک وێنەی کەسی دەدرێت.');
+      e.target.value = '';
+      return;
+    }
+
     if (!file.type.startsWith('image/')) {
       setUploadError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
+      e.target.value = '';
+      return;
+    }
+
+    if (file.size > MAX_IMAGE_FILE_SIZE_BYTES) {
+      setUploadError(
+        `قەبارەی وێنەی کەسی نابێت لە ${MAX_IMAGE_FILE_SIZE_KB} KB زیاتر بێت؛ تکایە وێنەیەکی بچووکتر هەڵبژێرە.`
+      );
       e.target.value = '';
       return;
     }
@@ -190,22 +212,13 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
               خەبات
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 leading-snug">
             <span className="whitespace-nowrap shrink-0">ل.نوێنەرایەتی(گروپی چالاکی):</span>
-            {isEdit ? (
-              <input
-                type="text"
-                value={data.headerCommittee}
-                maxLength={FIELD_MAX_LENGTHS.headerCommittee}
-                onChange={(e) => handleField('headerCommittee', e.target.value)}
-                placeholder=".........."
-                className="flex-1 min-w-0 bg-transparent border-b border-dashed border-neutral-400 text-[13px] md:text-[11.5px] font-medium px-1 py-1 md:py-0.5 focus:outline-none focus:border-[#A97250]"
-              />
-            ) : (
-              <span className="flex-1 min-w-0 border-b border-dotted border-neutral-300 font-medium px-1 min-h-[20px]">
-                {data.headerCommittee || data.representativeCommittee}
-              </span>
-            )}
+            <span className="flex-1 min-w-[110px] border-b border-dotted border-neutral-300 font-bold text-[#1A1D21] px-1 min-h-[20px] break-words">
+              {data.representativeCommittee || data.headerCommittee || (
+                <span className="font-normal text-neutral-400">..........</span>
+              )}
+            </span>
           </div>
         </div>
       </div>
@@ -933,13 +946,29 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             <label className={labelClass}>لیژنەی نوێنەرایەتی(گروپی چالاکی):</label>
             <div className={boxClass('representativeCommittee')}>
               {isEdit ? (
-                <input
-                  type="text"
+                <select
                   value={data.representativeCommittee}
-                  maxLength={FIELD_MAX_LENGTHS.representativeCommittee}
                   onChange={(e) => handleField('representativeCommittee', e.target.value)}
-                  className={inputBaseClass}
-                />
+                  className={`${inputBaseClass} cursor-pointer ${
+                    !data.representativeCommittee ? 'text-[#8E95A0]' : 'text-[#111827]'
+                  }`}
+                >
+                  <option value="">هەڵبژێرە...</option>
+                  <optgroup label="قوتابخانە و پەیمانگاکان">
+                    {REPRESENTATIVE_SCHOOL_OPTIONS.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="گروپەکانی چالاکی (یاریگاکان)">
+                    {ACTIVITY_GROUP_OPTIONS.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
               ) : (
                 <div className={inputBaseClass}>{data.representativeCommittee}</div>
               )}
@@ -1069,7 +1098,6 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                 ref={idInputRef}
                 type="file"
                 accept="image/*"
-                multiple
                 onChange={handleIdFileSelect}
                 className="hidden"
               />
@@ -1081,15 +1109,15 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   !isEdit && idPhotos.length > 0 ? 'text-[10px]' : 'text-[11.5px] sm:text-[10.5px]'
                 }`}
               >
-                تکایە وێنەی پشت و پێشی سەرجەم ناسنامەکانت لە یەک لاپەڕەدا باربکە (ئەپلۆد بکە)(یەک یان زیاتر)
+                تکایە تەنها یەک وێنەی ناسنامە باربکە (زۆرترین قەبارە {MAX_IMAGE_FILE_SIZE_KB} KB)
               </span>
               {isEdit && (
                 <div className="no-print grid grid-cols-2 sm:flex items-center gap-2 sm:gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setCameraModalKind('id_card')}
-                    disabled={compressingKind === 'id_card' || idPhotos.length >= 4}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-[#A97250] text-white border border-[#7D5034] hover:bg-[#915E3F] disabled:opacity-50 rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
+                    disabled={compressingKind === 'id_card' || idPhotos.length >= 1}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-[#A97250] text-white border border-[#7D5034] hover:bg-[#915E3F] disabled:opacity-50 disabled:cursor-not-allowed rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     گرتن بە کامێرا
@@ -1097,13 +1125,13 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   <button
                     type="button"
                     onClick={() => idInputRef.current?.click()}
-                    disabled={compressingKind === 'id_card' || idPhotos.length >= 4}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-white border border-[#2B2F36] text-[#1A1D21] hover:bg-neutral-50 disabled:opacity-50 rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
+                    disabled={compressingKind === 'id_card' || idPhotos.length >= 1}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-white border border-[#2B2F36] text-[#1A1D21] hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     {compressingKind === 'id_card'
                       ? 'چاوەڕوانبە...'
-                      : `هەڵبژاردنی وێنە (${idPhotos.length}/4)`}
+                      : `هەڵبژاردنی وێنە (${Math.min(idPhotos.length, 1)}/1)`}
                   </button>
                 </div>
               )}
@@ -1134,7 +1162,10 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                     {isEdit && onRemoveIdPhoto && (
                       <button
                         type="button"
-                        onClick={() => onRemoveIdPhoto(idx)}
+                        onClick={() => {
+                          setUploadError('');
+                          onRemoveIdPhoto(idx);
+                        }}
                         aria-label="سڕینەوەی وێنە"
                         className="no-print absolute top-1.5 left-1.5 w-7 h-7 sm:w-5 sm:h-5 bg-neutral-900/85 text-white rounded-sm flex items-center justify-center hover:bg-red-700 cursor-pointer"
                       >
@@ -1173,15 +1204,15 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   !isEdit && personalPhoto ? 'text-[10px]' : 'text-[11.5px] sm:text-[10.5px]'
                 }`}
               >
-                تکایە وێنەیەکی کەسی ڕوون بە باکگراوندی سپییەوە باربکە (ئەپلۆد بکە) - دانانی وێنە بۆ خانمان(ڕەگەزی مێ) ئارەزوومەندانەیە.
+                تکایە تەنها یەک وێنەی کەسی ڕوون باربکە (زۆرترین قەبارە {MAX_IMAGE_FILE_SIZE_KB} KB) - بۆ ڕەگەزی مێ ئارەزوومەندانەیە.
               </span>
               {isEdit && (
                 <div className="no-print grid grid-cols-2 sm:flex items-center gap-2 sm:gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setCameraModalKind('personal_photo')}
-                    disabled={compressingKind === 'personal_photo'}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-[#A97250] text-white border border-[#7D5034] hover:bg-[#915E3F] disabled:opacity-50 rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
+                    disabled={compressingKind === 'personal_photo' || Boolean(personalPhoto)}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-[#A97250] text-white border border-[#7D5034] hover:bg-[#915E3F] disabled:opacity-50 disabled:cursor-not-allowed rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     گرتن بە کامێرا
@@ -1189,15 +1220,13 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   <button
                     type="button"
                     onClick={() => personalInputRef.current?.click()}
-                    disabled={compressingKind === 'personal_photo'}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-white border border-[#2B2F36] text-[#1A1D21] hover:bg-neutral-50 disabled:opacity-50 rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
+                    disabled={compressingKind === 'personal_photo' || Boolean(personalPhoto)}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 text-[12.5px] sm:text-[11px] font-semibold bg-white border border-[#2B2F36] text-[#1A1D21] hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed rounded sm:rounded-none transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                     {compressingKind === 'personal_photo'
                       ? 'چاوەڕوانبە...'
-                      : personalPhoto
-                      ? 'گۆڕینی وێنە'
-                      : 'هەڵبژاردنی وێنە'}
+                      : `هەڵبژاردنی وێنە (${personalPhoto ? 1 : 0}/1)`}
                   </button>
                 </div>
               )}
@@ -1221,7 +1250,10 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   {isEdit && onSetPersonalPhoto && (
                     <button
                       type="button"
-                      onClick={() => onSetPersonalPhoto(null)}
+                      onClick={() => {
+                        setUploadError('');
+                        onSetPersonalPhoto(null);
+                      }}
                       aria-label="سڕینەوەی وێنەی کەسی"
                       className="no-print absolute top-1.5 left-1.5 w-7 h-7 sm:w-5 sm:h-5 bg-neutral-900/85 text-white rounded-sm flex items-center justify-center hover:bg-red-700 cursor-pointer"
                     >
@@ -1235,7 +1267,12 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
         </div>
 
         {uploadError && isEdit && (
-          <p className="no-print text-xs font-medium text-red-700 sm:pr-[90px]">{uploadError}</p>
+          <p
+            role="alert"
+            className="no-print text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2 sm:mr-[90px]"
+          >
+            {uploadError}
+          </p>
         )}
 
         {/* Notes Box */}

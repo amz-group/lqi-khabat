@@ -241,7 +241,7 @@ export async function submitMembershipForm(
   // Public submissions must leave secretariatOffice empty per paper instructions & security rules
   sanitized.secretariatOffice = '';
 
-  const boundedIdPhotos = idPhotos.slice(0, 4);
+  const boundedIdPhotos = idPhotos.slice(0, 1);
   const allAttachments: LocalAttachmentDraft[] = [
     ...boundedIdPhotos,
     ...(personalPhoto ? [personalPhoto] : []),

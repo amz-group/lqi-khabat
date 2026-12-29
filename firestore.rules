@@ -145,7 +145,7 @@ service cloud.firestore {
         && data.area.size() >= 1
         && data.hasVoterCard in ['بەڵێ', 'نەخێر']
         && data.hasPartyBackground in ['بەڵێ', 'نەخێر']
-        && data.idPhotoCount >= 1
+        && data.idPhotoCount == 1
         && (data.gender == 'مێ' || data.hasPersonalPhoto == true);
     }
 

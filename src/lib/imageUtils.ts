@@ -1,5 +1,9 @@
 import type { LocalAttachmentDraft } from '../types/form';
 
+// Maximum original image upload size allowed by policy (5100 KB)
+export const MAX_IMAGE_FILE_SIZE_KB = 5100;
+export const MAX_IMAGE_FILE_SIZE_BYTES = MAX_IMAGE_FILE_SIZE_KB * 1024;
+
 // Safely below the 450,000-character Firestore rule ceiling while preserving crisp print clarity
 const MAX_DATA_URL_LENGTH = 360000;
 
@@ -8,6 +12,9 @@ export async function compressImageFile(
   kind: 'id_card' | 'personal_photo',
   maxDimension = 1100
 ): Promise<LocalAttachmentDraft> {
+  if (file.size > MAX_IMAGE_FILE_SIZE_BYTES) {
+    throw new Error('قەبارەی وێنەکە نابێت لە 5100 KB زیاتر بێت؛ تکایە وێنەیەکی بچووکتر هەڵبژێرە.');
+  }
   const imageUrl = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {

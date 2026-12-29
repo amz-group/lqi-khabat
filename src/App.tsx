@@ -125,6 +125,14 @@ function AppContent() {
           school: lvl !== 'قوتابخانە' ? '' : prev.school,
         };
       }
+      if (field === 'representativeCommittee' || field === 'headerCommittee') {
+        const synced = value as string;
+        return {
+          ...prev,
+          representativeCommittee: synced,
+          headerCommittee: synced,
+        };
+      }
       return { ...prev, [field]: value };
     });
     if (field === 'educationLevel') {
@@ -524,7 +532,7 @@ function AppContent() {
                   idPhotos={idPhotos}
                   personalPhoto={personalPhoto}
                   onAddIdPhotos={(newPhotos) => {
-                    setIdPhotos((prev) => [...prev, ...newPhotos].slice(0, 4));
+                    setIdPhotos((prev) => [...prev, ...newPhotos].slice(0, 1));
                     if (newPhotos.length > 0) {
                       setPhotoErrors((prev) => ({ ...prev, idPhotos: undefined }));
                     }

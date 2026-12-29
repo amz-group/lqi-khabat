@@ -204,8 +204,8 @@ function validateFallbackSubmissionInput(input: CreateFallbackSubmissionInput): 
   }
 
   const rawAttachments = Array.isArray(input.attachments) ? input.attachments : [];
-  if (rawAttachments.length > 5) {
-    throw new ValidationSqlError('Too many attachments');
+  if (rawAttachments.length > 2) {
+    throw new ValidationSqlError('Only 1 ID photo and 1 personal photo are allowed');
   }
 
   const normalizedAttachments: Array<{
@@ -217,6 +217,7 @@ function validateFallbackSubmissionInput(input: CreateFallbackSubmissionInput): 
   }> = [];
 
   let idPhotoCount = 0;
+  let personalPhotoCount = 0;
   let hasPersonalPhoto = false;
 
   for (let idx = 0; idx < rawAttachments.length; idx += 1) {
@@ -239,6 +240,7 @@ function validateFallbackSubmissionInput(input: CreateFallbackSubmissionInput): 
     if (kind === 'id_card') {
       idPhotoCount += 1;
     } else {
+      personalPhotoCount += 1;
       hasPersonalPhoto = true;
     }
 
@@ -253,8 +255,11 @@ function validateFallbackSubmissionInput(input: CreateFallbackSubmissionInput): 
     });
   }
 
-  if (idPhotoCount < 1 || idPhotoCount > 4) {
-    throw new ValidationSqlError('At least one ID photo (up to 4) is required');
+  if (idPhotoCount !== 1) {
+    throw new ValidationSqlError('Exactly 1 ID photo is required');
+  }
+  if (personalPhotoCount > 1) {
+    throw new ValidationSqlError('At most 1 personal photo is allowed');
   }
   if (sanitized.gender !== 'مێ' && !hasPersonalPhoto) {
     throw new ValidationSqlError('Personal photo is required unless gender is female');
