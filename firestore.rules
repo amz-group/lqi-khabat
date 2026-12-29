@@ -41,10 +41,6 @@ service cloud.firestore {
       );
     }
 
-    function validStr(val, minLen, maxLen) {
-      return val is string && val.size() >= minLen && val.size() <= maxLen;
-    }
-
     // Pillar 2: Strict Validation Blueprint for Submission (synced verbatim with firebase-blueprint.json)
     function isValidSubmission(data) {
       return data.keys().hasAll([
@@ -66,40 +62,40 @@ service cloud.firestore {
         'hasPartyBackground', 'partyBackgroundDetails', 'hasVoterCard', 'partyIdCode',
         'notes', 'idPhotoCount', 'hasPersonalPhoto', 'status', 'createdAt', 'updatedAt'
       ])
-      && validStr(data.headerBranch, 0, 120)
-      && validStr(data.headerArea, 0, 120)
-      && validStr(data.headerCommittee, 0, 160)
-      && validStr(data.firstName, 1, 80)
-      && validStr(data.fatherName, 1, 80)
-      && validStr(data.grandfatherName, 0, 80)
-      && validStr(data.greatGrandfatherName, 0, 80)
-      && validStr(data.nationalIdNumber, 0, 30)
-      && validStr(data.birthDate, 0, 30)
-      && validStr(data.mobileNumber, 1, 30)
+      && data.headerBranch is string && data.headerBranch.size() <= 120
+      && data.headerArea is string && data.headerArea.size() <= 120
+      && data.headerCommittee is string && data.headerCommittee.size() <= 160
+      && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80
+      && data.fatherName is string && data.fatherName.size() >= 1 && data.fatherName.size() <= 80
+      && data.grandfatherName is string && data.grandfatherName.size() <= 80
+      && data.greatGrandfatherName is string && data.greatGrandfatherName.size() <= 80
+      && data.nationalIdNumber is string && data.nationalIdNumber.size() <= 30
+      && data.birthDate is string && data.birthDate.size() <= 30
+      && data.mobileNumber is string && data.mobileNumber.size() >= 1 && data.mobileNumber.size() <= 30
       && (!('mobileHash' in data) || isValidPhoneHash(data.mobileHash))
       && data.gender in ['', 'نێر', 'مێ']
       && data.maritalStatus in ['', 'سەڵت', 'خێزاندار']
-      && validStr(data.familyMembersCount, 0, 20)
+      && data.familyMembersCount is string && data.familyMembersCount.size() <= 20
       && (!('educationLevel' in data) || data.educationLevel in ['', 'قوتابخانە', 'دیپلۆم', 'بەکالۆریۆس', 'ماستەر', 'دکتۆرا', 'بێ بڕوانامە'])
       && (!('diplomaDuration' in data) || data.diplomaDuration in ['', '٢', '٥'])
-      && validStr(data.universityInstitute, 0, 140)
-      && validStr(data.college, 0, 140)
-      && validStr(data.department, 0, 140)
-      && validStr(data.stage, 0, 60)
-      && validStr(data.school, 0, 140)
-      && validStr(data.city, 0, 100)
-      && validStr(data.district, 0, 100)
-      && validStr(data.subdistrict, 0, 100)
-      && validStr(data.neighborhoodVillage, 0, 120)
-      && validStr(data.secretariatOffice, 0, 140)
-      && validStr(data.branch, 0, 120)
-      && validStr(data.area, 0, 120)
-      && validStr(data.representativeCommittee, 0, 160)
+      && data.universityInstitute is string && data.universityInstitute.size() <= 140
+      && data.college is string && data.college.size() <= 140
+      && data.department is string && data.department.size() <= 140
+      && data.stage is string && data.stage.size() <= 60
+      && data.school is string && data.school.size() <= 140
+      && data.city is string && data.city.size() <= 100
+      && data.district is string && data.district.size() <= 100
+      && data.subdistrict is string && data.subdistrict.size() <= 100
+      && data.neighborhoodVillage is string && data.neighborhoodVillage.size() <= 120
+      && data.secretariatOffice is string && data.secretariatOffice.size() <= 140
+      && data.branch is string && data.branch.size() <= 120
+      && data.area is string && data.area.size() <= 120
+      && data.representativeCommittee is string && data.representativeCommittee.size() <= 160
       && data.hasPartyBackground in ['', 'بەڵێ', 'نەخێر']
-      && validStr(data.partyBackgroundDetails, 0, 160)
+      && data.partyBackgroundDetails is string && data.partyBackgroundDetails.size() <= 160
       && data.hasVoterCard in ['', 'بەڵێ', 'نەخێر']
-      && validStr(data.partyIdCode, 0, 80)
-      && validStr(data.notes, 0, 1000)
+      && data.partyIdCode is string && data.partyIdCode.size() <= 80
+      && data.notes is string && data.notes.size() <= 1000
       && data.idPhotoCount is number && data.idPhotoCount >= 0 && data.idPhotoCount <= 4
       && data.hasPersonalPhoto is bool
       && data.status in ['new', 'reviewed', 'approved', 'rejected']
@@ -113,50 +109,46 @@ service cloud.firestore {
         && data.createdAt == request.time
         && data.updatedAt == request.time
         && 'mobileHash' in data
-        && isValidPhoneHash(data.mobileHash)
         && (
-          (exists(/databases/$(database)/documents/phoneLocks/$(data.mobileHash))
-            && get(/databases/$(database)/documents/phoneLocks/$(data.mobileHash)).data.submissionId == submissionId)
-          || (existsAfter(/databases/$(database)/documents/phoneLocks/$(data.mobileHash))
+          (existsAfter(/databases/$(database)/documents/phoneLocks/$(data.mobileHash))
             && getAfter(/databases/$(database)/documents/phoneLocks/$(data.mobileHash)).data.submissionId == submissionId)
+          || (exists(/databases/$(database)/documents/phoneLocks/$(data.mobileHash))
+            && get(/databases/$(database)/documents/phoneLocks/$(data.mobileHash)).data.submissionId == submissionId)
         )
-        && data.grandfatherName.size() >= 1
-        && data.greatGrandfatherName.size() >= 1
-        && data.nationalIdNumber.size() == 12
-        && data.nationalIdNumber.matches('^[0-9]+$')
-        && data.birthDate.size() >= 1
-        && data.mobileNumber.size() >= 10
-        && data.mobileNumber.size() <= 11
-        && data.mobileNumber.matches('^[0-9]+$')
-        && data.gender in ['نێر', 'مێ']
-        && data.maritalStatus in ['سەڵت', 'خێزاندار']
+        && data.grandfatherName != ''
+        && data.greatGrandfatherName != ''
+        && data.nationalIdNumber.matches('^[0-9]{12}$')
+        && data.birthDate != ''
+        && data.mobileNumber.matches('^[0-9]{10,11}$')
+        && data.gender != ''
+        && data.maritalStatus != ''
         && 'educationLevel' in data
-        && data.educationLevel in ['قوتابخانە', 'دیپلۆم', 'بەکالۆریۆس', 'ماستەر', 'دکتۆرا', 'بێ بڕوانامە']
+        && data.educationLevel != ''
         && (
           data.educationLevel == 'بێ بڕوانامە'
-          || (data.educationLevel == 'قوتابخانە' && data.school.size() >= 1)
+          || (data.educationLevel == 'قوتابخانە' && data.school != '')
           || (
             data.educationLevel == 'دیپلۆم'
-            && data.universityInstitute.size() >= 1
-            && data.department.size() >= 1
+            && data.universityInstitute != ''
+            && data.department != ''
             && 'diplomaDuration' in data
-            && data.diplomaDuration in ['٢', '٥']
-            && data.stage.size() >= 1
+            && data.diplomaDuration != ''
+            && data.stage != ''
           )
           || (
             data.educationLevel in ['بەکالۆریۆس', 'ماستەر', 'دکتۆرا']
-            && data.universityInstitute.size() >= 1
-            && data.college.size() >= 1
-            && data.department.size() >= 1
-            && data.stage.size() >= 1
+            && data.universityInstitute != ''
+            && data.college != ''
+            && data.department != ''
+            && data.stage != ''
           )
         )
-        && data.city.size() >= 1
-        && data.district.size() >= 1
-        && data.branch.size() >= 1
-        && data.area.size() >= 1
-        && data.hasVoterCard in ['بەڵێ', 'نەخێر']
-        && data.hasPartyBackground in ['بەڵێ', 'نەخێر']
+        && data.city != ''
+        && data.district != ''
+        && data.branch != ''
+        && data.area != ''
+        && data.hasVoterCard != ''
+        && data.hasPartyBackground != ''
         && data.idPhotoCount == 1
         && (data.gender == 'مێ' || data.hasPersonalPhoto == true);
     }
@@ -173,18 +165,18 @@ service cloud.firestore {
         && data.keys().hasOnly(['submissionId', 'kind', 'fileName', 'mimeType', 'dataUrl', 'createdAt'])
         && data.submissionId == submissionId
         && data.kind in ['id_card', 'personal_photo']
-        && validStr(data.fileName, 1, 160)
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160
         && data.mimeType in ['image/jpeg', 'image/png', 'image/webp']
-        && validStr(data.dataUrl, 20, 450000)
+        && data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 450000
         && data.createdAt is timestamp;
     }
 
     function isValidAdminUser(data) {
       return data.keys().hasAll(['email', 'role', 'addedBy', 'createdAt'])
         && data.keys().hasOnly(['email', 'role', 'addedBy', 'createdAt'])
-        && validStr(data.email, 3, 160)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && data.role == 'admin'
-        && validStr(data.addedBy, 1, 128)
+        && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128
         && data.createdAt is timestamp;
     }
 
@@ -238,16 +230,16 @@ service cloud.firestore {
         allow get: if isSignedIn() && isValidId(submissionId) && isValidId(attachmentId) && isAdmin();
         allow list: if isSignedIn() && isAdmin();
 
-        // Attachment can be created right after parent submission (within 5-minute window) or atomically in the same batch
+        // Attachment can be created atomically in the same batch or right after parent submission (within 5-minute window)
         allow create: if isValidId(submissionId)
           && isValidId(attachmentId)
           && isValidAttachment(incoming(), submissionId)
           && incoming().createdAt == request.time
           && (
-            (exists(/databases/$(database)/documents/submissions/$(submissionId))
-              && get(/databases/$(database)/documents/submissions/$(submissionId)).data.createdAt >= request.time - duration.value(5, 'm'))
-            || (!exists(/databases/$(database)/documents/submissions/$(submissionId))
+            (!exists(/databases/$(database)/documents/submissions/$(submissionId))
               && existsAfter(/databases/$(database)/documents/submissions/$(submissionId)))
+            || (exists(/databases/$(database)/documents/submissions/$(submissionId))
+              && get(/databases/$(database)/documents/submissions/$(submissionId)).data.createdAt >= request.time - duration.value(5, 'm'))
           );
 
         allow update: if false;
