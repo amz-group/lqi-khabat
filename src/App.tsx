@@ -1,12 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   CheckCircle2,
-  Download,
   ExternalLink,
   Loader2,
   LogOut,
-  Printer,
   RotateCcw,
   Send,
 } from 'lucide-react';
@@ -17,8 +15,6 @@ import {
   submitMembershipForm,
   SubmissionUserError,
 } from './lib/submissionsApi';
-import { exportSheetElementsToPdf } from './lib/pdfExport';
-import { waitForImagesReady } from './lib/imageUtils';
 import { sanitizeMobileInput, sanitizeNationalIdInput } from './lib/phoneUtils';
 import {
   EMPTY_FORM_DATA,
@@ -70,9 +66,6 @@ function AppContent() {
     idPhotos: LocalAttachmentDraft[];
     personalPhoto: LocalAttachmentDraft | null;
   } | null>(null);
-  const [exportingCopy, setExportingCopy] = useState(false);
-
-  const submittedPdfRef = useRef<HTMLDivElement>(null);
 
   // Sync standalone /admin route on browser navigation
   useEffect(() => {
@@ -219,11 +212,6 @@ function AppContent() {
     setMobileStatus('idle');
   };
 
-  const handleSafePrint = async () => {
-    await waitForImagesReady(document);
-    window.print();
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError('');
@@ -363,24 +351,6 @@ function AppContent() {
     }
   };
 
-  const handleDownloadOwnCopyPdf = async () => {
-    if (!submittedRecord || !submittedPdfRef.current) return;
-    setExportingCopy(true);
-    try {
-      const safeFirst = (submittedRecord.data.firstName || 'copy')
-        .replace(/[\\/:*?"<>|]+/g, '')
-        .replace(/\s+/g, '-');
-      await exportSheetElementsToPdf(
-        [submittedPdfRef.current],
-        `formi-andamgiri-${safeFirst || 'copy'}.pdf`
-      );
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setExportingCopy(false);
-    }
-  };
-
   return (
     <div dir="rtl" className="print-reset-wrapper pwa-safe-bottom min-h-[100dvh] flex flex-col bg-[#F3F4F6]">
       {/* Clean Top Bar (hidden when printing). Admin link is strictly standalone at /admin */}
@@ -454,7 +424,7 @@ function AppContent() {
                         فۆرمەکەت بە سەرکەوتوویی نێردرا
                       </h1>
                       <p className="text-sm text-neutral-600 leading-relaxed">
-                        سوپاس بۆ پڕکردنەوەی فۆرمی ئەندامگیری. زانیارییەکانت گەیشتە بەشی ڕێکخستن و مەکتەبی سکرتاریەت.
+                        سوپاس بۆ پرکردنەوە فۆرمی ئەندامگیری.
                       </p>
                       <div className="text-xs text-neutral-500 pt-1 tabular-nums">
                         کۆدی فۆرم:{' '}
@@ -463,37 +433,6 @@ function AppContent() {
                         </span>
                       </div>
                     </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setSubmittedRecord(null)}
-                      className="w-full sm:w-auto px-4 py-3 sm:py-2 text-sm sm:text-xs font-semibold text-white bg-[#A97250] hover:bg-[#915E3F] rounded-md transition-colors cursor-pointer"
-                    >
-                      پڕکردنەوەی فۆرمێکی نوێ
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleSafePrint()}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-3 sm:py-2 text-sm sm:text-xs font-semibold text-neutral-800 bg-white border border-neutral-300 hover:bg-neutral-50 rounded-md transition-colors cursor-pointer"
-                    >
-                      <Printer className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                      پرینتکردنی کۆپی فۆرمەکەت
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDownloadOwnCopyPdf()}
-                      disabled={exportingCopy}
-                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-3 sm:py-2 text-sm sm:text-xs font-semibold text-neutral-800 bg-white border border-neutral-300 hover:bg-neutral-50 disabled:opacity-50 rounded-md transition-colors cursor-pointer"
-                    >
-                      {exportingCopy ? (
-                        <Loader2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 animate-spin" />
-                      ) : (
-                        <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                      )}
-                      داگرتنی کۆپی بە PDF
-                    </button>
                   </div>
                 </div>
 
@@ -504,21 +443,6 @@ function AppContent() {
                   idPhotos={submittedRecord.idPhotos}
                   personalPhoto={submittedRecord.personalPhoto}
                 />
-
-                {/* Off-screen exact A4 copy for PDF download */}
-                <div
-                  aria-hidden="true"
-                  className="no-print fixed left-[-99999px] top-0 pointer-events-none"
-                >
-                  <PaperFormSheet
-                    sheetRef={submittedPdfRef}
-                    data={submittedRecord.data}
-                    mode="view"
-                    forcePaperLayout
-                    idPhotos={submittedRecord.idPhotos}
-                    personalPhoto={submittedRecord.personalPhoto}
-                  />
-                </div>
               </div>
             ) : (
               <form
