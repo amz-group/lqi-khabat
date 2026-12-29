@@ -79,8 +79,6 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
   ) => {
     if (!onChange) return;
     onChange(field, value);
-    if (field === 'representativeCommittee') onChange('headerCommittee', value as string);
-    if (field === 'headerCommittee') onChange('representativeCommittee', value as string);
   };
 
   const handleIdFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -908,7 +906,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
               {isEdit ? (
                 <input
                   type="text"
-                  value=""
+                  value={data.secretariatOffice}
                   disabled
                   readOnly
                   placeholder="ئەم خانەیە پڕ مەکەوە"
@@ -979,6 +977,13 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
                   }`}
                 >
                   <option value="">هەڵبژێرە...</option>
+                  {data.representativeCommittee &&
+                    !REPRESENTATIVE_SCHOOL_OPTIONS.includes(data.representativeCommittee) &&
+                    !ACTIVITY_GROUP_OPTIONS.includes(data.representativeCommittee) && (
+                      <option value={data.representativeCommittee}>
+                        {data.representativeCommittee}
+                      </option>
+                    )}
                   <optgroup label="قوتابخانە و پەیمانگاکان">
                     {REPRESENTATIVE_SCHOOL_OPTIONS.map((item) => (
                       <option key={item} value={item}>
@@ -1136,7 +1141,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
               >
                 تکایە تەنها یەک وێنەی ناسنامە باربکە (زۆرترین قەبارە {MAX_IMAGE_FILE_SIZE_KB} KB)
               </span>
-              {isEdit && (
+              {isEdit && onAddIdPhotos && (
                 <div className="no-print grid grid-cols-2 sm:flex items-center gap-2 sm:gap-1.5 shrink-0">
                   <button
                     type="button"
@@ -1231,7 +1236,7 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
               >
                 تکایە تەنها یەک وێنەی کەسی ڕوون باربکە (زۆرترین قەبارە {MAX_IMAGE_FILE_SIZE_KB} KB) - بۆ ڕەگەزی مێ ئارەزوومەندانەیە.
               </span>
-              {isEdit && (
+              {isEdit && onSetPersonalPhoto && (
                 <div className="no-print grid grid-cols-2 sm:flex items-center gap-2 sm:gap-1.5 shrink-0">
                   <button
                     type="button"

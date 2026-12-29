@@ -595,6 +595,155 @@ export async function updateSubmissionAdminFields(
   }
 }
 
+export async function updateSubmissionFullForm(
+  submissionId: string,
+  rawData: MembershipFormData,
+  status: SubmissionStatus,
+  previousMobileNumber?: string,
+  previousMobileHash?: string,
+  storageBackend: StorageBackend = 'firestore'
+): Promise<{ sanitized: MembershipFormData; mobileHash: string }> {
+  const sanitized = sanitizeFormData(rawData);
+  sanitized.mobileNumber = sanitizeMobileInput(sanitized.mobileNumber);
+  sanitized.nationalIdNumber = sanitizeNationalIdInput(sanitized.nationalIdNumber);
+
+  const newMobileHash = await hashMobileNumber(sanitized.mobileNumber);
+  const oldMobileHash =
+    previousMobileHash ||
+    (previousMobileNumber && normalizeMobileNumber(previousMobileNumber).length >= 7
+      ? await hashMobileNumber(previousMobileNumber)
+      : '');
+
+  if (storageBackend === 'cloudsql') {
+    const res = await authFetch(`/api/admin/submissions/${encodeURIComponent(submissionId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ formData: sanitized, status }),
+    });
+    if (res.status === 409) {
+      throw new DuplicateMobileError();
+    }
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({ error: 'Failed to update submission' }));
+      throw new Error(String((errBody as { error?: string }).error || 'Failed to update submission'));
+    }
+    if (oldMobileHash && oldMobileHash !== newMobileHash) {
+      removeSessionLock(oldMobileHash);
+      addSessionLock(newMobileHash);
+    }
+    return { sanitized, mobileHash: newMobileHash };
+  }
+
+  // Primary Firestore update
+  const mobileHashChanged = newMobileHash !== oldMobileHash;
+  if (mobileHashChanged) {
+    const lockedInSql = await checkMobileLockedInFallback(newMobileHash);
+    if (lockedInSql) {
+      throw new DuplicateMobileError();
+    }
+    // Claim new phone lock first; if already exists, rejects with permission-denied
+    try {
+      await setDoc(doc(db, PHONE_LOCKS_COLLECTION, newMobileHash), {
+        submissionId,
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      if (isPermissionDeniedError(error)) {
+        throw new DuplicateMobileError();
+      }
+      handleFirestoreError(error, OperationType.CREATE, `${PHONE_LOCKS_COLLECTION}/${newMobileHash}`);
+    }
+  }
+
+  const path = `${SUBMISSIONS_COLLECTION}/${submissionId}`;
+  try {
+    await updateDoc(doc(db, SUBMISSIONS_COLLECTION, submissionId), {
+      ...sanitized,
+      mobileHash: newMobileHash,
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    if (mobileHashChanged) {
+      try {
+        await deleteDoc(doc(db, PHONE_LOCKS_COLLECTION, newMobileHash));
+      } catch {
+        // Ignore rollback failure
+      }
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+
+  if (mobileHashChanged) {
+    if (oldMobileHash) {
+      removeSessionLock(oldMobileHash);
+      try {
+        await deleteDoc(doc(db, PHONE_LOCKS_COLLECTION, oldMobileHash));
+      } catch {
+        // Ignore if old lock did not exist
+      }
+      try {
+        await authFetch(`/api/admin/phone-locks/${encodeURIComponent(oldMobileHash)}`, {
+          method: 'DELETE',
+        });
+      } catch {
+        // Non-fatal mirror cleanup
+      }
+    }
+    addSessionLock(newMobileHash);
+    await mirrorPhoneLockToSql(newMobileHash, submissionId);
+  }
+
+  return { sanitized, mobileHash: newMobileHash };
+}
+
+export async function bulkApproveSubmissions(
+  items: SubmissionRecord[],
+  onProgress?: (done: number, total: number) => void
+): Promise<number> {
+  const targets = items.filter((s) => s.status !== 'approved');
+  if (targets.length === 0) return 0;
+
+  const firestoreTargets = targets.filter((s) => (s.storageBackend ?? 'firestore') === 'firestore');
+  const sqlTargets = targets.filter((s) => s.storageBackend === 'cloudsql');
+
+  let completed = 0;
+
+  // Approve Firestore items in atomic batches of 400
+  const BATCH_SIZE = 400;
+  for (let i = 0; i < firestoreTargets.length; i += BATCH_SIZE) {
+    const chunk = firestoreTargets.slice(i, i + BATCH_SIZE);
+    const batch = writeBatch(db);
+    for (const sub of chunk) {
+      batch.update(doc(db, SUBMISSIONS_COLLECTION, sub.id), {
+        status: 'approved' as SubmissionStatus,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    try {
+      await batch.commit();
+      completed += chunk.length;
+      onProgress?.(completed, targets.length);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, SUBMISSIONS_COLLECTION);
+    }
+  }
+
+  // Approve Cloud SQL items in a single parameterized query
+  if (sqlTargets.length > 0) {
+    const res = await authFetch('/api/admin/submissions/bulk-approve', {
+      method: 'POST',
+      body: JSON.stringify({ ids: sqlTargets.map((s) => s.id) }),
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to bulk approve backup submissions (${res.status})`);
+    }
+    completed += sqlTargets.length;
+    onProgress?.(completed, targets.length);
+  }
+
+  return completed;
+}
+
 export async function deleteSubmissionWithAttachments(
   submissionId: string,
   mobileNumber?: string,

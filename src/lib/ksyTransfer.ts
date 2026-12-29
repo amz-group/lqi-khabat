@@ -45,6 +45,8 @@ export function buildKsyPayload(
       gender: sub.gender || '',
       maritalStatus: sub.maritalStatus || '',
       familyMembersCount: sub.familyMembersCount || '',
+      educationLevel: sub.educationLevel || '',
+      diplomaDuration: sub.diplomaDuration || '',
       universityInstitute: sub.universityInstitute || '',
       college: sub.college || '',
       department: sub.department || '',
@@ -286,7 +288,11 @@ export function buildKsyBookmarkletCode(): string {
 }
 
 function escapeCsvCell(val: string | number | boolean | null | undefined): string {
-  const s = String(val ?? '');
+  let s = String(val ?? '');
+  // Neutralize Excel formula injection if a cell starts with =, +, -, @, tab, or CR
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
   if (/[",\r\n]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
   }
@@ -313,6 +319,8 @@ export function exportSubmissionsToExcelCsv(
     'ڕەگەز',
     'دۆخی هاوسەرگیری',
     'ژ.ئەندامانی خێزان',
+    'ئاستی خوێندن',
+    'ماوەی بەرنامە (ساڵ)',
     'زانکۆ/پەیمانگە',
     'کۆلێژ',
     'بەش',
@@ -354,6 +362,8 @@ export function exportSubmissionsToExcelCsv(
       s.gender,
       s.maritalStatus,
       s.familyMembersCount,
+      s.educationLevel,
+      s.diplomaDuration ? `${s.diplomaDuration} ساڵ` : '',
       s.universityInstitute,
       s.college,
       s.department,

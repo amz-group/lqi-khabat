@@ -200,6 +200,9 @@ export const BirthDateInput: React.FC<BirthDateInputProps> = ({
         required
       >
         <option value="">ساڵ</option>
+        {draftYear && !years.includes(draftYear) && (
+          <option value={draftYear}>{draftYear}</option>
+        )}
         {years.map((y) => (
           <option key={y} value={y}>
             {y}

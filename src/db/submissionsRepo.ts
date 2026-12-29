@@ -1,4 +1,5 @@
-import { desc, eq } from 'drizzle-orm';
+import { createHash } from 'crypto';
+import { desc, eq, inArray } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   adminUsers,
@@ -13,12 +14,21 @@ import {
   type MembershipFormData,
   type SubmissionStatus,
 } from '../types/form.ts';
+import { normalizeMobileNumber, sanitizeMobileInput, sanitizeNationalIdInput } from '../lib/phoneUtils.ts';
 
 const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/;
 const SAFE_ID_REGEX = /^[A-Za-z0-9_-]{6,80}$/;
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const ALLOWED_STATUSES = new Set<SubmissionStatus>(['new', 'reviewed', 'approved', 'rejected']);
 const MAX_DATA_URL_LENGTH = 450000;
+
+/**
+ * Computes the exact same SHA-256 mobile lock hash as src/lib/phoneUtils.ts (ksy_mobile_v1:<normalized>).
+ */
+function computeMobileHashSql(rawMobile: string): string {
+  const normalized = normalizeMobileNumber(rawMobile);
+  return createHash('sha256').update(`ksy_mobile_v1:${normalized}`).digest('hex');
+}
 
 export class DuplicateMobileSqlError extends Error {
   constructor() {
@@ -129,15 +139,14 @@ function validateFallbackSubmissionInput(input: CreateFallbackSubmissionInput): 
     throw new ValidationSqlError('Invalid submission ID');
   }
 
-  const mobileHash = (input.mobileHash ?? '').trim().toLowerCase();
-  if (!SHA256_HEX_REGEX.test(mobileHash)) {
-    throw new ValidationSqlError('Invalid mobile hash');
+  if (!input.formData || typeof input.formData !== 'object' || Array.isArray(input.formData)) {
+    throw new ValidationSqlError('Invalid form data payload');
   }
 
   const sanitized = sanitizeFormData(input.formData);
   // Normalize mobile number (10-11 digits) and National ID (exact 12 digits)
-  sanitized.mobileNumber = sanitized.mobileNumber.replace(/\D+/g, '').slice(0, 11);
-  sanitized.nationalIdNumber = sanitized.nationalIdNumber.replace(/\D+/g, '').slice(0, 12);
+  sanitized.mobileNumber = sanitizeMobileInput(sanitized.mobileNumber);
+  sanitized.nationalIdNumber = sanitizeNationalIdInput(sanitized.nationalIdNumber);
   // Public submissions must always leave secretariatOffice empty
   sanitized.secretariatOffice = '';
 
@@ -146,6 +155,13 @@ function validateFallbackSubmissionInput(input: CreateFallbackSubmissionInput): 
   }
   if (sanitized.nationalIdNumber.length !== 12) {
     throw new ValidationSqlError('National ID number must be exactly 12 digits');
+  }
+
+  // Always compute the authoritative SHA-256 mobile hash on the server so clients cannot forge locks
+  const mobileHash = computeMobileHashSql(sanitized.mobileNumber);
+  const suppliedHash = (input.mobileHash ?? '').trim().toLowerCase();
+  if (suppliedHash && (!SHA256_HEX_REGEX.test(suppliedHash) || suppliedHash !== mobileHash)) {
+    throw new ValidationSqlError('Mobile hash does not match submitted mobile number');
   }
 
   const mandatoryStrings: Array<[keyof MembershipFormData, string]> = [
@@ -223,6 +239,9 @@ function validateFallbackSubmissionInput(input: CreateFallbackSubmissionInput): 
 
   for (let idx = 0; idx < rawAttachments.length; idx += 1) {
     const att = rawAttachments[idx];
+    if (!att || typeof att !== 'object') {
+      throw new ValidationSqlError('Invalid attachment item');
+    }
     const kind = att.kind === 'personal_photo' ? 'personal_photo' : 'id_card';
     const mimeType = String(att.mimeType ?? '');
     if (!ALLOWED_MIME_TYPES.has(mimeType)) {
@@ -442,6 +461,163 @@ export async function updateSqlSubmissionAdminFields(
     return updated.length > 0;
   } catch (error) {
     console.error('Database update submission failed:', error);
+    throw new Error('Database update failed. Please try again later.', { cause: error });
+  }
+}
+
+export async function updateSqlSubmissionFullFields(
+  submissionId: string,
+  payload: {
+    formData: MembershipFormData;
+    status?: SubmissionStatus;
+  }
+): Promise<{ updated: boolean; mobileHash: string }> {
+  const cleanId = submissionId.trim();
+  if (!SAFE_ID_REGEX.test(cleanId)) {
+    throw new ValidationSqlError('Invalid submission ID');
+  }
+  if (!payload.formData || typeof payload.formData !== 'object') {
+    throw new ValidationSqlError('Invalid form data payload');
+  }
+
+  const sanitized = sanitizeFormData(payload.formData);
+  sanitized.mobileNumber = sanitizeMobileInput(sanitized.mobileNumber);
+  sanitized.nationalIdNumber = sanitizeNationalIdInput(sanitized.nationalIdNumber);
+
+  if (!sanitized.firstName || !sanitized.fatherName) {
+    throw new ValidationSqlError('First name and father name are required');
+  }
+  if (sanitized.mobileNumber.length < 10 || sanitized.mobileNumber.length > 11) {
+    throw new ValidationSqlError('Mobile number must be 10 to 11 digits');
+  }
+  if (sanitized.nationalIdNumber && sanitized.nationalIdNumber.length !== 12) {
+    throw new ValidationSqlError('National ID number must be exactly 12 digits');
+  }
+  if (payload.status !== undefined && !ALLOWED_STATUSES.has(payload.status)) {
+    throw new ValidationSqlError('Invalid status value');
+  }
+
+  const newMobileHash = computeMobileHashSql(sanitized.mobileNumber);
+
+  const now = new Date();
+
+  try {
+    return await db.transaction(async (tx) => {
+      const existingRows = await tx
+        .select({ id: submissions.id, mobileHash: submissions.mobileHash })
+        .from(submissions)
+        .where(eq(submissions.id, cleanId))
+        .limit(1);
+
+      if (existingRows.length === 0) {
+        return { updated: false, mobileHash: newMobileHash };
+      }
+
+      const oldMobileHash = existingRows[0].mobileHash;
+
+      if (newMobileHash !== oldMobileHash) {
+        const conflictingLock = await tx
+          .select({ submissionId: phoneLocks.submissionId })
+          .from(phoneLocks)
+          .where(eq(phoneLocks.mobileHash, newMobileHash))
+          .limit(1);
+
+        if (conflictingLock.length > 0 && conflictingLock[0].submissionId !== cleanId) {
+          throw new DuplicateMobileSqlError();
+        }
+
+        if (conflictingLock.length === 0) {
+          await tx.insert(phoneLocks).values({
+            mobileHash: newMobileHash,
+            submissionId: cleanId,
+            source: 'cloudsql',
+            createdAt: now,
+          });
+        }
+      }
+
+      const updateValues: Partial<typeof submissions.$inferInsert> = {
+        headerBranch: sanitized.headerBranch,
+        headerArea: sanitized.headerArea,
+        headerCommittee: sanitized.headerCommittee,
+        firstName: sanitized.firstName,
+        fatherName: sanitized.fatherName,
+        grandfatherName: sanitized.grandfatherName,
+        greatGrandfatherName: sanitized.greatGrandfatherName,
+        nationalIdNumber: sanitized.nationalIdNumber,
+        birthDate: sanitized.birthDate,
+        mobileNumber: sanitized.mobileNumber,
+        mobileHash: newMobileHash,
+        gender: sanitized.gender,
+        maritalStatus: sanitized.maritalStatus,
+        familyMembersCount: sanitized.familyMembersCount,
+        educationLevel: sanitized.educationLevel,
+        diplomaDuration: sanitized.diplomaDuration,
+        universityInstitute: sanitized.universityInstitute,
+        college: sanitized.college,
+        department: sanitized.department,
+        stage: sanitized.stage,
+        school: sanitized.school,
+        city: sanitized.city,
+        district: sanitized.district,
+        subdistrict: sanitized.subdistrict,
+        neighborhoodVillage: sanitized.neighborhoodVillage,
+        secretariatOffice: sanitized.secretariatOffice,
+        branch: sanitized.branch,
+        area: sanitized.area,
+        representativeCommittee: sanitized.representativeCommittee,
+        hasPartyBackground: sanitized.hasPartyBackground,
+        partyBackgroundDetails: sanitized.partyBackgroundDetails,
+        hasVoterCard: sanitized.hasVoterCard,
+        partyIdCode: sanitized.partyIdCode,
+        notes: sanitized.notes,
+        updatedAt: now,
+      };
+
+      if (payload.status !== undefined) {
+        updateValues.status = payload.status;
+      }
+
+      await tx.update(submissions).set(updateValues).where(eq(submissions.id, cleanId));
+
+      if (oldMobileHash && newMobileHash !== oldMobileHash) {
+        await tx.delete(phoneLocks).where(eq(phoneLocks.mobileHash, oldMobileHash));
+      }
+
+      return { updated: true, mobileHash: newMobileHash };
+    });
+  } catch (error) {
+    if (error instanceof DuplicateMobileSqlError || isUniqueViolationError(error)) {
+      throw new DuplicateMobileSqlError();
+    }
+    console.error('Database full submission update failed:', error);
+    throw new Error('Database update failed. Please try again later.', { cause: error });
+  }
+}
+
+export async function bulkApproveSqlSubmissions(ids: string[]): Promise<number> {
+  const validIds = Array.from(
+    new Set(
+      ids
+        .map((id) => String(id ?? '').trim())
+        .filter((id) => SAFE_ID_REGEX.test(id))
+    )
+  ).slice(0, 3000);
+
+  if (validIds.length === 0) return 0;
+
+  try {
+    const updated = await db
+      .update(submissions)
+      .set({
+        status: 'approved',
+        updatedAt: new Date(),
+      })
+      .where(inArray(submissions.id, validIds))
+      .returning({ id: submissions.id });
+    return updated.length;
+  } catch (error) {
+    console.error('Database bulk approve failed:', error);
     throw new Error('Database update failed. Please try again later.', { cause: error });
   }
 }

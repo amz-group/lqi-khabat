@@ -207,19 +207,23 @@ service cloud.firestore {
         && isValidSubmission(incoming())
         && hasRequiredCreateFields(incoming(), submissionId);
 
-      // Admin-only updates (status review, secretariat office note, notes, or one-time legacy mobileHash backfill)
+      // Admin-only updates (status review, full form editing, secretariat office, notes, or mobileHash sync)
       allow update: if isSignedIn()
         && isValidId(submissionId)
         && isValidSubmission(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'secretariatOffice', 'notes', 'updatedAt'])
-          || (
-            !('mobileHash' in existing())
-            && incoming().diff(existing()).affectedKeys().hasOnly(['mobileHash', 'updatedAt'])
-          )
-        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'headerBranch', 'headerArea', 'headerCommittee',
+          'firstName', 'fatherName', 'grandfatherName', 'greatGrandfatherName',
+          'nationalIdNumber', 'birthDate', 'mobileNumber', 'mobileHash',
+          'gender', 'maritalStatus', 'familyMembersCount',
+          'educationLevel', 'diplomaDuration', 'universityInstitute', 'college', 'department', 'stage', 'school',
+          'city', 'district', 'subdistrict', 'neighborhoodVillage',
+          'secretariatOffice', 'branch', 'area', 'representativeCommittee',
+          'hasPartyBackground', 'partyBackgroundDetails', 'hasVoterCard', 'partyIdCode',
+          'notes', 'status', 'updatedAt'
+        ])
         && isAdmin();
 
       allow delete: if isSignedIn() && isValidId(submissionId) && isAdmin();

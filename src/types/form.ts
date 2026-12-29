@@ -199,38 +199,42 @@ export const STATUS_LABELS: Record<SubmissionStatus, string> = {
   rejected: 'ڕەتکراوە',
 };
 
-function clip(value: string, max: number): string {
-  return (value ?? '').trim().slice(0, max);
+function clip(value: unknown, max: number): string {
+  return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
 export function sanitizeFormData(raw: MembershipFormData): MembershipFormData {
-  const gender: GenderOption = raw.gender === 'نێر' || raw.gender === 'مێ' ? raw.gender : '';
+  const safeRaw: Partial<MembershipFormData> =
+    raw && typeof raw === 'object' ? raw : {};
+
+  const gender: GenderOption =
+    safeRaw.gender === 'نێر' || safeRaw.gender === 'مێ' ? safeRaw.gender : '';
   const maritalStatus: MaritalStatusOption =
-    raw.maritalStatus === 'سەڵت' || raw.maritalStatus === 'خێزاندار' ? raw.maritalStatus : '';
+    safeRaw.maritalStatus === 'سەڵت' || safeRaw.maritalStatus === 'خێزاندار'
+      ? safeRaw.maritalStatus
+      : '';
   const hasPartyBackground: YesNoOption =
-    raw.hasPartyBackground === 'بەڵێ' || raw.hasPartyBackground === 'نەخێر'
-      ? raw.hasPartyBackground
+    safeRaw.hasPartyBackground === 'بەڵێ' || safeRaw.hasPartyBackground === 'نەخێر'
+      ? safeRaw.hasPartyBackground
       : '';
   const hasVoterCard: YesNoOption =
-    raw.hasVoterCard === 'بەڵێ' || raw.hasVoterCard === 'نەخێر' ? raw.hasVoterCard : '';
-  const educationLevel: EducationLevelOption = (
-    EDUCATION_LEVEL_OPTIONS as readonly string[]
-  ).includes(raw.educationLevel)
-    ? (raw.educationLevel as EducationLevelOption)
-    : '';
+    safeRaw.hasVoterCard === 'بەڵێ' || safeRaw.hasVoterCard === 'نەخێر'
+      ? safeRaw.hasVoterCard
+      : '';
+  const educationLevel: EducationLevelOption =
+    typeof safeRaw.educationLevel === 'string' &&
+    (EDUCATION_LEVEL_OPTIONS as readonly string[]).includes(safeRaw.educationLevel)
+      ? (safeRaw.educationLevel as EducationLevelOption)
+      : '';
 
   const branchVal = 'دەوروبەری هەولێر';
   const headerBranchVal = 'دەوروبەری هەولێر';
   const areaVal = 'خەبات';
   const headerAreaVal = 'خەبات';
-  const committeeVal = clip(
-    raw.representativeCommittee || raw.headerCommittee,
-    FIELD_MAX_LENGTHS.representativeCommittee
-  );
-  const headerCommitteeVal = clip(
-    raw.headerCommittee || raw.representativeCommittee,
-    FIELD_MAX_LENGTHS.headerCommittee
-  );
+  const rawRepCommittee = clip(safeRaw.representativeCommittee, FIELD_MAX_LENGTHS.representativeCommittee);
+  const rawHeaderCommittee = clip(safeRaw.headerCommittee, FIELD_MAX_LENGTHS.headerCommittee);
+  const committeeVal = rawRepCommittee || rawHeaderCommittee;
+  const headerCommitteeVal = rawHeaderCommittee || rawRepCommittee;
 
   // Keep only the education sub-fields relevant to the chosen KSY education level
   const isNoDegree = educationLevel === 'بێ بڕوانامە';
@@ -242,33 +246,33 @@ export function sanitizeFormData(raw: MembershipFormData): MembershipFormData {
     educationLevel === 'دکتۆرا';
 
   const diplomaDurationVal: DiplomaDurationOption =
-    isDiploma && (raw.diplomaDuration === '٢' || raw.diplomaDuration === '٥')
-      ? raw.diplomaDuration
+    isDiploma && (safeRaw.diplomaDuration === '٢' || safeRaw.diplomaDuration === '٥')
+      ? safeRaw.diplomaDuration
       : '';
   const universityInstituteVal =
-    isNoDegree || isSchool ? '' : clip(raw.universityInstitute, FIELD_MAX_LENGTHS.universityInstitute);
+    isNoDegree || isSchool ? '' : clip(safeRaw.universityInstitute, FIELD_MAX_LENGTHS.universityInstitute);
   const collegeVal =
-    isNoDegree || isSchool || isDiploma ? '' : clip(raw.college, FIELD_MAX_LENGTHS.college);
+    isNoDegree || isSchool || isDiploma ? '' : clip(safeRaw.college, FIELD_MAX_LENGTHS.college);
   const departmentVal =
-    isNoDegree || isSchool ? '' : clip(raw.department, FIELD_MAX_LENGTHS.department);
-  const stageVal = isNoDegree || isSchool ? '' : clip(raw.stage, FIELD_MAX_LENGTHS.stage);
+    isNoDegree || isSchool ? '' : clip(safeRaw.department, FIELD_MAX_LENGTHS.department);
+  const stageVal = isNoDegree || isSchool ? '' : clip(safeRaw.stage, FIELD_MAX_LENGTHS.stage);
   const schoolVal =
-    isNoDegree || isDiploma || isHigherEd ? '' : clip(raw.school, FIELD_MAX_LENGTHS.school);
+    isNoDegree || isDiploma || isHigherEd ? '' : clip(safeRaw.school, FIELD_MAX_LENGTHS.school);
 
   return {
     headerBranch: headerBranchVal,
     headerArea: headerAreaVal,
     headerCommittee: headerCommitteeVal,
-    firstName: clip(raw.firstName, FIELD_MAX_LENGTHS.firstName),
-    fatherName: clip(raw.fatherName, FIELD_MAX_LENGTHS.fatherName),
-    grandfatherName: clip(raw.grandfatherName, FIELD_MAX_LENGTHS.grandfatherName),
-    greatGrandfatherName: clip(raw.greatGrandfatherName, FIELD_MAX_LENGTHS.greatGrandfatherName),
-    nationalIdNumber: clip(raw.nationalIdNumber, FIELD_MAX_LENGTHS.nationalIdNumber),
-    birthDate: clip(raw.birthDate, FIELD_MAX_LENGTHS.birthDate),
-    mobileNumber: clip(raw.mobileNumber, FIELD_MAX_LENGTHS.mobileNumber),
+    firstName: clip(safeRaw.firstName, FIELD_MAX_LENGTHS.firstName),
+    fatherName: clip(safeRaw.fatherName, FIELD_MAX_LENGTHS.fatherName),
+    grandfatherName: clip(safeRaw.grandfatherName, FIELD_MAX_LENGTHS.grandfatherName),
+    greatGrandfatherName: clip(safeRaw.greatGrandfatherName, FIELD_MAX_LENGTHS.greatGrandfatherName),
+    nationalIdNumber: clip(safeRaw.nationalIdNumber, FIELD_MAX_LENGTHS.nationalIdNumber),
+    birthDate: clip(safeRaw.birthDate, FIELD_MAX_LENGTHS.birthDate),
+    mobileNumber: clip(safeRaw.mobileNumber, FIELD_MAX_LENGTHS.mobileNumber),
     gender,
     maritalStatus,
-    familyMembersCount: clip(raw.familyMembersCount, FIELD_MAX_LENGTHS.familyMembersCount),
+    familyMembersCount: clip(safeRaw.familyMembersCount, FIELD_MAX_LENGTHS.familyMembersCount),
     educationLevel,
     diplomaDuration: diplomaDurationVal,
     universityInstitute: universityInstituteVal,
@@ -278,20 +282,20 @@ export function sanitizeFormData(raw: MembershipFormData): MembershipFormData {
     school: schoolVal,
     city: 'هەولێر',
     district: 'خەبات',
-    subdistrict: clip(raw.subdistrict, FIELD_MAX_LENGTHS.subdistrict),
-    neighborhoodVillage: clip(raw.neighborhoodVillage, FIELD_MAX_LENGTHS.neighborhoodVillage),
-    secretariatOffice: clip(raw.secretariatOffice, FIELD_MAX_LENGTHS.secretariatOffice),
+    subdistrict: clip(safeRaw.subdistrict, FIELD_MAX_LENGTHS.subdistrict),
+    neighborhoodVillage: clip(safeRaw.neighborhoodVillage, FIELD_MAX_LENGTHS.neighborhoodVillage),
+    secretariatOffice: clip(safeRaw.secretariatOffice, FIELD_MAX_LENGTHS.secretariatOffice),
     branch: branchVal,
     area: areaVal,
     representativeCommittee: committeeVal,
     hasPartyBackground,
     partyBackgroundDetails: clip(
-      raw.partyBackgroundDetails,
+      safeRaw.partyBackgroundDetails,
       FIELD_MAX_LENGTHS.partyBackgroundDetails
     ),
     hasVoterCard,
-    partyIdCode: clip(raw.partyIdCode, FIELD_MAX_LENGTHS.partyIdCode),
-    notes: clip(raw.notes, FIELD_MAX_LENGTHS.notes),
+    partyIdCode: clip(safeRaw.partyIdCode, FIELD_MAX_LENGTHS.partyIdCode),
+    notes: clip(safeRaw.notes, FIELD_MAX_LENGTHS.notes),
   };
 }
 

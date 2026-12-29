@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { requireAdminAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
+  bulkApproveSqlSubmissions,
   createFallbackSubmission,
   deleteSqlSubmissionWithAttachments,
   DuplicateMobileSqlError,
@@ -14,6 +15,7 @@ import {
   releaseSqlPhoneLock,
   syncFirestorePhoneLocksToSql,
   updateSqlSubmissionAdminFields,
+  updateSqlSubmissionFullFields,
   ValidationSqlError,
 } from './src/db/submissionsRepo.ts';
 
@@ -141,11 +143,43 @@ async function startServer() {
     }
   );
 
-  // Admin: update status / secretariatOffice / notes on a Cloud SQL submission
+  // Admin: bulk approve multiple Cloud SQL submissions in one atomic query
+  app.post(
+    '/api/admin/submissions/bulk-approve',
+    requireAdminAuth,
+    async (req: AuthRequest, res) => {
+      try {
+        const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+        const updatedCount = await bulkApproveSqlSubmissions(ids);
+        res.json({ ok: true, updatedCount });
+      } catch (error) {
+        if (error instanceof ValidationSqlError) {
+          res.status(400).json({ error: error.message });
+          return;
+        }
+        res.status(500).json({ error: 'Failed to bulk approve submissions.' });
+      }
+    }
+  );
+
+  // Admin: update status / secretariatOffice / notes or full formData on a Cloud SQL submission
   app.patch('/api/admin/submissions/:id', requireAdminAuth, async (req: AuthRequest, res) => {
     try {
       const submissionId = String(req.params['id'] ?? '');
       const body = req.body ?? {};
+      if (body.formData && typeof body.formData === 'object') {
+        const result = await updateSqlSubmissionFullFields(submissionId, {
+          formData: body.formData,
+          status: body.status,
+        });
+        if (!result.updated) {
+          res.status(404).json({ error: 'Submission not found.' });
+          return;
+        }
+        res.json({ ok: true, mobileHash: result.mobileHash });
+        return;
+      }
+
       const updated = await updateSqlSubmissionAdminFields(submissionId, {
         status: body.status,
         secretariatOffice: body.secretariatOffice,
@@ -157,6 +191,10 @@ async function startServer() {
       }
       res.json({ ok: true });
     } catch (error) {
+      if (error instanceof DuplicateMobileSqlError) {
+        res.status(409).json({ error: 'duplicate_mobile' });
+        return;
+      }
       if (error instanceof ValidationSqlError) {
         res.status(400).json({ error: error.message });
         return;

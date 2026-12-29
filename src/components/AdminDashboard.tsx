@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  CheckCheck,
   CheckSquare,
+  Database,
   Download,
   Eye,
   EyeOff,
@@ -15,6 +17,7 @@ import {
   LogIn,
   LogOut,
   Mail,
+  Pencil,
   Printer,
   RefreshCw,
   Search,
@@ -34,23 +37,31 @@ import {
 } from '../lib/firebase';
 import {
   backfillLegacyPhoneLocks,
+  bulkApproveSubmissions,
   deleteSubmissionWithAttachments,
+  DuplicateMobileError,
   fetchSubmissionAttachments,
   fetchSubmissions,
   updateSubmissionAdminFields,
+  updateSubmissionFullForm,
 } from '../lib/submissionsApi';
 import { exportSheetElementsToPdf } from '../lib/pdfExport';
 import { waitForImagesReady } from '../lib/imageUtils';
 import { exportSubmissionsToExcelCsv } from '../lib/ksyTransfer';
+import { sanitizeMobileInput, sanitizeNationalIdInput } from '../lib/phoneUtils';
 import {
+  ACTIVITY_GROUP_OPTIONS,
   getFullName,
+  REPRESENTATIVE_SCHOOL_OPTIONS,
   STATUS_LABELS,
+  type MembershipFormData,
   type SubmissionAttachment,
   type SubmissionRecord,
   type SubmissionStatus,
 } from '../types/form';
 import { PaperFormSheet } from './PaperFormSheet';
 import { KsyTransferModal } from './KsyTransferModal';
+import { BackupModal } from './BackupModal';
 
 interface AdminDashboardProps {
   user: User | null;
@@ -75,6 +86,62 @@ function toIsoDate(ts: SubmissionRecord['createdAt']): string {
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function normalizeDigits(raw: string): string {
+  return raw
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+function calculateAgeFromBirthDate(birthDate: string): number | null {
+  if (!birthDate) return null;
+  const normalized = normalizeDigits(birthDate.trim());
+  if (!normalized) return null;
+
+  const today = new Date();
+  const currentYear = today.getFullYear();
+  const currentMonth = today.getMonth() + 1;
+  const currentDay = today.getDate();
+
+  let year = 0;
+  let month = 1;
+  let day = 1;
+  let hasMonthDay = false;
+
+  const parts = normalized.split(/[/\-.\s]+/).filter(Boolean);
+  if (parts.length >= 3) {
+    const p0 = Number.parseInt(parts[0], 10);
+    const p1 = Number.parseInt(parts[1], 10);
+    const p2 = Number.parseInt(parts[2], 10);
+    if (parts[0].length === 4 && !Number.isNaN(p0)) {
+      year = p0;
+      month = p1;
+      day = p2;
+      hasMonthDay = true;
+    } else if (parts[2].length === 4 && !Number.isNaN(p2)) {
+      day = p0;
+      month = p1;
+      year = p2;
+      hasMonthDay = true;
+    }
+  } else {
+    const yearMatch = normalized.match(/\b(19\d{2}|20\d{2})\b/);
+    if (yearMatch) {
+      year = Number.parseInt(yearMatch[1], 10);
+    }
+  }
+
+  if (!year || year < 1920 || year > currentYear) return null;
+
+  let age = currentYear - year;
+  if (hasMonthDay && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+    if (currentMonth < month || (currentMonth === month && currentDay < day)) {
+      age -= 1;
+    }
+  }
+
+  return age >= 0 && age <= 120 ? age : null;
 }
 
 const STATUS_TEXT_COLORS: Record<SubmissionStatus, string> = {
@@ -113,9 +180,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
-  const [branchFilter, setBranchFilter] = useState('');
-  const [areaFilter, setAreaFilter] = useState('');
-  const [cityFilter, setCityFilter] = useState('');
+  const [committeeFilter, setCommitteeFilter] = useState('');
+  const [ageRangeFilter, setAgeRangeFilter] = useState('');
+  const [ageMin, setAgeMin] = useState('');
+  const [ageMax, setAgeMax] = useState('');
   const [genderFilter, setGenderFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [partyFilter, setPartyFilter] = useState('');
@@ -135,14 +203,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Modal state
   const [activeSubmission, setActiveSubmission] = useState<SubmissionRecord | null>(null);
   const [modalLoadingAttachments, setModalLoadingAttachments] = useState(false);
+  const [isEditingForm, setIsEditingForm] = useState(false);
+  const [editFormDraft, setEditFormDraft] = useState<MembershipFormData | null>(null);
   const [editStatus, setEditStatus] = useState<SubmissionStatus>('new');
   const [editSecretariat, setEditSecretariat] = useState('');
   const [savingAdminEdit, setSavingAdminEdit] = useState(false);
-  const [saveNotice, setSaveNotice] = useState('');
+  const [saveNotice, setSaveNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [transferSubmission, setTransferSubmission] = useState<SubmissionRecord | null>(null);
   const [transferLoadingAttachments, setTransferLoadingAttachments] = useState(false);
+  const [showBackupModal, setShowBackupModal] = useState(false);
+  const [approvingAll, setApprovingAll] = useState(false);
+  const [actionToast, setActionToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Print & PDF batch staging state
   const [batchRenderList, setBatchRenderList] = useState<SubmissionRecord[]>([]);
@@ -173,37 +246,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, [authReady, user, isAdmin, loadData]);
 
-  // Unique dropdown values
-  const branchOptions = useMemo(() => {
-    const set = new Set<string>();
+  // Any extra legacy committee values from older submissions not in the official grouped lists
+  const extraCommitteeOptions = useMemo(() => {
+    const known = new Set<string>([
+      ...REPRESENTATIVE_SCHOOL_OPTIONS,
+      ...ACTIVITY_GROUP_OPTIONS,
+    ]);
+    const extra = new Set<string>();
     submissions.forEach((s) => {
-      const val = (s.branch || s.headerBranch).trim();
-      if (val) set.add(val);
+      const val = (s.representativeCommittee || s.headerCommittee).trim();
+      if (val && !known.has(val)) extra.add(val);
     });
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ku'));
-  }, [submissions]);
-
-  const areaOptions = useMemo(() => {
-    const set = new Set<string>();
-    submissions.forEach((s) => {
-      const val = (s.area || s.headerArea).trim();
-      if (val) set.add(val);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ku'));
-  }, [submissions]);
-
-  const cityOptions = useMemo(() => {
-    const set = new Set<string>();
-    submissions.forEach((s) => {
-      const val = s.city.trim();
-      if (val) set.add(val);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ku'));
+    return Array.from(extra).sort((a, b) => a.localeCompare(b, 'ku'));
   }, [submissions]);
 
   // Filtered submissions
   const filteredSubmissions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const minAgeNum = ageMin.trim() ? Number.parseInt(normalizeDigits(ageMin.trim()), 10) : null;
+    const maxAgeNum = ageMax.trim() ? Number.parseInt(normalizeDigits(ageMax.trim()), 10) : null;
+
     return submissions.filter((sub) => {
       if (q) {
         const haystack = [
@@ -213,12 +275,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           sub.greatGrandfatherName,
           sub.mobileNumber,
           sub.nationalIdNumber,
-          sub.branch,
-          sub.headerBranch,
-          sub.area,
-          sub.headerArea,
-          sub.city,
-          sub.district,
+          sub.representativeCommittee,
+          sub.headerCommittee,
           sub.educationLevel,
           sub.universityInstitute,
           sub.school,
@@ -229,9 +287,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         if (!haystack.includes(q)) return false;
       }
 
-      if (branchFilter && (sub.branch || sub.headerBranch).trim() !== branchFilter) return false;
-      if (areaFilter && (sub.area || sub.headerArea).trim() !== areaFilter) return false;
-      if (cityFilter && sub.city.trim() !== cityFilter) return false;
+      if (committeeFilter) {
+        const commVal = (sub.representativeCommittee || sub.headerCommittee).trim();
+        if (committeeFilter === '__ALL_SCHOOLS__') {
+          if (!REPRESENTATIVE_SCHOOL_OPTIONS.includes(commVal)) return false;
+        } else if (committeeFilter === '__ALL_ACTIVITY_GROUPS__') {
+          if (!ACTIVITY_GROUP_OPTIONS.includes(commVal)) return false;
+        } else if (commVal !== committeeFilter) {
+          return false;
+        }
+      }
+
+      if (ageRangeFilter || (minAgeNum !== null && !Number.isNaN(minAgeNum)) || (maxAgeNum !== null && !Number.isNaN(maxAgeNum))) {
+        const age = calculateAgeFromBirthDate(sub.birthDate);
+        if (age === null) return false;
+
+        if (ageRangeFilter === 'under18' && !(age < 18)) return false;
+        if (ageRangeFilter === '18-25' && !(age >= 18 && age <= 25)) return false;
+        if (ageRangeFilter === '26-35' && !(age >= 26 && age <= 35)) return false;
+        if (ageRangeFilter === '36-45' && !(age >= 36 && age <= 45)) return false;
+        if (ageRangeFilter === 'over45' && !(age > 45)) return false;
+
+        if (minAgeNum !== null && !Number.isNaN(minAgeNum) && age < minAgeNum) return false;
+        if (maxAgeNum !== null && !Number.isNaN(maxAgeNum) && age > maxAgeNum) return false;
+      }
+
       if (genderFilter && sub.gender !== genderFilter) return false;
       if (statusFilter && sub.status !== statusFilter) return false;
       if (partyFilter && sub.hasPartyBackground !== partyFilter) return false;
@@ -249,9 +329,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [
     submissions,
     searchQuery,
-    branchFilter,
-    areaFilter,
-    cityFilter,
+    committeeFilter,
+    ageRangeFilter,
+    ageMin,
+    ageMax,
     genderFilter,
     statusFilter,
     partyFilter,
@@ -262,9 +343,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const hasActiveFilters = Boolean(
     searchQuery ||
-      branchFilter ||
-      areaFilter ||
-      cityFilter ||
+      committeeFilter ||
+      ageRangeFilter ||
+      ageMin ||
+      ageMax ||
       genderFilter ||
       statusFilter ||
       partyFilter ||
@@ -275,9 +357,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const clearFilters = () => {
     setSearchQuery('');
-    setBranchFilter('');
-    setAreaFilter('');
-    setCityFilter('');
+    setCommitteeFilter('');
+    setAgeRangeFilter('');
+    setAgeMin('');
+    setAgeMax('');
     setGenderFilter('');
     setStatusFilter('');
     setPartyFilter('');
@@ -308,6 +391,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
     return filteredSubmissions;
   }, [filteredSubmissions, selectedIds]);
+
+  const unapprovedTargetList = useMemo(
+    () => targetBatchList.filter((s) => s.status !== 'approved'),
+    [targetBatchList]
+  );
+
+  const selectedSubmissionsList = useMemo(
+    () => submissions.filter((s) => selectedIds.has(s.id)),
+    [submissions, selectedIds]
+  );
 
   const allFilteredSelected =
     filteredSubmissions.length > 0 &&
@@ -350,11 +443,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return updatedMap;
   };
 
-  const openPreviewModal = async (sub: SubmissionRecord) => {
+  const buildFormDraftFromRecord = (sub: SubmissionRecord): MembershipFormData => ({
+    headerBranch: sub.headerBranch,
+    headerArea: sub.headerArea,
+    headerCommittee: sub.headerCommittee || sub.representativeCommittee,
+    firstName: sub.firstName,
+    fatherName: sub.fatherName,
+    grandfatherName: sub.grandfatherName,
+    greatGrandfatherName: sub.greatGrandfatherName,
+    nationalIdNumber: sub.nationalIdNumber,
+    birthDate: sub.birthDate,
+    mobileNumber: sub.mobileNumber,
+    gender: sub.gender,
+    maritalStatus: sub.maritalStatus,
+    familyMembersCount: sub.familyMembersCount,
+    educationLevel: sub.educationLevel,
+    diplomaDuration: sub.diplomaDuration,
+    universityInstitute: sub.universityInstitute,
+    college: sub.college,
+    department: sub.department,
+    stage: sub.stage,
+    school: sub.school,
+    city: sub.city || 'هەولێر',
+    district: sub.district || 'خەبات',
+    subdistrict: sub.subdistrict,
+    neighborhoodVillage: sub.neighborhoodVillage,
+    secretariatOffice: sub.secretariatOffice,
+    branch: sub.branch || 'دەوروبەری هەولێر',
+    area: sub.area || 'خەبات',
+    representativeCommittee: sub.representativeCommittee || sub.headerCommittee,
+    hasPartyBackground: sub.hasPartyBackground,
+    partyBackgroundDetails: sub.partyBackgroundDetails,
+    hasVoterCard: sub.hasVoterCard,
+    partyIdCode: sub.partyIdCode,
+    notes: sub.notes,
+  });
+
+  const openPreviewModal = async (sub: SubmissionRecord, startInEditMode = false) => {
     setActiveSubmission(sub);
+    setEditFormDraft(buildFormDraftFromRecord(sub));
+    setIsEditingForm(startInEditMode);
     setEditStatus(sub.status);
     setEditSecretariat(sub.secretariatOffice);
-    setSaveNotice('');
+    setSaveNotice(null);
     if ((sub.idPhotoCount > 0 || sub.hasPersonalPhoto) && !attachmentsBySubId[sub.id]) {
       setModalLoadingAttachments(true);
       try {
@@ -366,6 +497,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setModalLoadingAttachments(false);
       }
     }
+  };
+
+  const handleEditFormField = <K extends keyof MembershipFormData>(
+    field: K,
+    value: MembershipFormData[K]
+  ) => {
+    setEditFormDraft((prev) => {
+      if (!prev) return prev;
+      if (field === 'educationLevel') {
+        const lvl = value as MembershipFormData['educationLevel'];
+        return {
+          ...prev,
+          educationLevel: lvl,
+          diplomaDuration: lvl !== 'دیپلۆم' ? '' : prev.diplomaDuration,
+          universityInstitute:
+            lvl === 'قوتابخانە' || lvl === 'بێ بڕوانامە' ? '' : prev.universityInstitute,
+          college:
+            lvl === 'قوتابخانە' || lvl === 'دیپلۆم' || lvl === 'بێ بڕوانامە' ? '' : prev.college,
+          department: lvl === 'قوتابخانە' || lvl === 'بێ بڕوانامە' ? '' : prev.department,
+          stage: lvl === 'بێ بڕوانامە' || lvl === 'قوتابخانە' ? '' : prev.stage,
+          school: lvl !== 'قوتابخانە' ? '' : prev.school,
+        };
+      }
+      if (field === 'representativeCommittee' || field === 'headerCommittee') {
+        const synced = value as string;
+        return {
+          ...prev,
+          representativeCommittee: synced,
+          headerCommittee: synced,
+        };
+      }
+      return { ...prev, [field]: value };
+    });
   };
 
   const openKsyTransferModal = async (sub: SubmissionRecord) => {
@@ -386,8 +550,64 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const handleSaveAdminEdits = async () => {
     if (!activeSubmission) return;
     setSavingAdminEdit(true);
-    setSaveNotice('');
+    setSaveNotice(null);
+
     try {
+      if (isEditingForm && editFormDraft) {
+        const mergedDraft: MembershipFormData = {
+          ...editFormDraft,
+          secretariatOffice: editSecretariat,
+        };
+
+        const cleanMobile = sanitizeMobileInput(mergedDraft.mobileNumber);
+        const cleanNationalId = sanitizeNationalIdInput(mergedDraft.nationalIdNumber);
+
+        if (!mergedDraft.firstName.trim() || !mergedDraft.fatherName.trim()) {
+          setSaveNotice({ type: 'err', text: 'ناوی خۆت و ناوی باوک پێویستن.' });
+          return;
+        }
+        if (cleanMobile.length < 10 || cleanMobile.length > 11) {
+          setSaveNotice({
+            type: 'err',
+            text: 'ژمارەی مۆبایل دەبێت ١٠ یان ١١ ژمارە بێت.',
+          });
+          return;
+        }
+        if (mergedDraft.nationalIdNumber.trim() && cleanNationalId.length !== 12) {
+          setSaveNotice({
+            type: 'err',
+            text: 'ژمارەی کارتی نیشتمانی دەبێت بە تەواوی ١٢ ژمارە بێت.',
+          });
+          return;
+        }
+
+        const { sanitized, mobileHash } = await updateSubmissionFullForm(
+          activeSubmission.id,
+          mergedDraft,
+          editStatus,
+          activeSubmission.mobileNumber,
+          activeSubmission.mobileHash,
+          activeSubmission.storageBackend
+        );
+
+        const updatedRecord: SubmissionRecord = {
+          ...activeSubmission,
+          ...sanitized,
+          mobileHash,
+          status: editStatus,
+        };
+
+        setSubmissions((prev) =>
+          prev.map((s) => (s.id === activeSubmission.id ? updatedRecord : s))
+        );
+        setActiveSubmission(updatedRecord);
+        setEditFormDraft(buildFormDraftFromRecord(updatedRecord));
+        setEditSecretariat(updatedRecord.secretariatOffice);
+        setIsEditingForm(false);
+        setSaveNotice({ type: 'ok', text: 'هەموو گۆڕانکارییەکانی فۆرمەکە پاشەکەوت کران.' });
+        return;
+      }
+
       await updateSubmissionAdminFields(
         activeSubmission.id,
         {
@@ -408,12 +628,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           ? { ...prev, status: editStatus, secretariatOffice: editSecretariat.trim() }
           : null
       );
-      setSaveNotice('گۆڕانکارییەکان پاشەکەوت کران.');
+      setSaveNotice({ type: 'ok', text: 'گۆڕانکارییەکان پاشەکەوت کران.' });
     } catch (err) {
       console.error(err);
-      setSaveNotice('کێشەیەک لە پاشەکەوتکردندا ڕوویدا.');
+      if (err instanceof DuplicateMobileError) {
+        setSaveNotice({ type: 'err', text: err.message });
+      } else {
+        setSaveNotice({ type: 'err', text: 'کێشەیەک لە پاشەکەوتکردندا ڕوویدا.' });
+      }
     } finally {
       setSavingAdminEdit(false);
+    }
+  };
+
+  const handleBulkApproveAll = async () => {
+    if (unapprovedTargetList.length === 0 || approvingAll || Boolean(busyAction)) return;
+    setApprovingAll(true);
+    setActionToast(null);
+    setBusyAction(`پەسەندکردنی ${unapprovedTargetList.length} فۆرم...`);
+    try {
+      const targetIds = new Set(unapprovedTargetList.map((s) => s.id));
+      const approvedCount = await bulkApproveSubmissions(unapprovedTargetList, (done, total) => {
+        setBusyAction(`پەسەندکردنی فۆرمەکان (${done} لە ${total})...`);
+      });
+
+      setSubmissions((prev) =>
+        prev.map((s) => (targetIds.has(s.id) ? { ...s, status: 'approved' } : s))
+      );
+      if (activeSubmission && targetIds.has(activeSubmission.id)) {
+        setActiveSubmission((prev) => (prev ? { ...prev, status: 'approved' } : null));
+        setEditStatus('approved');
+      }
+      setActionToast({
+        type: 'ok',
+        text: `${approvedCount} فۆرم بە سەرکەوتوویی کران بە پەسەندکراو.`,
+      });
+    } catch (err) {
+      console.error('Bulk approve error:', err);
+      setActionToast({
+        type: 'err',
+        text: 'کێشەیەک لە پەسەندکردنی فۆرمەکاندا ڕوویدا؛ تکایە دووبارە هەوڵ بدەوە.',
+      });
+    } finally {
+      setApprovingAll(false);
+      setBusyAction('');
     }
   };
 
@@ -435,6 +693,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
       if (activeSubmission?.id === id) {
         setActiveSubmission(null);
+        setIsEditingForm(false);
+        setEditFormDraft(null);
       }
       setConfirmDeleteId(null);
     } catch (err) {
@@ -926,6 +1186,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <button
               type="button"
+              onClick={() => void handleBulkApproveAll()}
+              disabled={unapprovedTargetList.length === 0 || approvingAll || Boolean(busyAction)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {approvingAll ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CheckCheck className="w-3.5 h-3.5" />
+              )}
+              {selectedIds.size > 0
+                ? `پەسەندکردنی دیاریکراوەکان (${unapprovedTargetList.length})`
+                : `پەسەندکراو بۆ هەمووی (${unapprovedTargetList.length})`}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowBackupModal(true)}
+              disabled={submissions.length === 0 || Boolean(busyAction)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Database className="w-3.5 h-3.5" />
+              باکئاپ
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 const today = new Date().toISOString().slice(0, 10);
                 exportSubmissionsToExcelCsv(
@@ -969,6 +1255,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Action Toast Banner */}
+        {actionToast && (
+          <div
+            className={`rounded-md px-4 py-2.5 flex items-center justify-between gap-3 text-xs font-semibold border ${
+              actionToast.type === 'ok'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-red-700'
+            }`}
+          >
+            <span>{actionToast.text}</span>
+            <button
+              type="button"
+              onClick={() => setActionToast(null)}
+              aria-label="داخستن"
+              className="p-0.5 hover:opacity-70 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Active Export / Print Progress Banner */}
         {busyAction && (
@@ -1020,46 +1327,66 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="bg-white border border-neutral-200 rounded-lg p-4 space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
             {/* Search Input */}
-            <div className="md:col-span-4 relative">
+            <div className="md:col-span-3 relative">
               <Search className="w-4 h-4 text-neutral-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="گەڕان بە ناو، مۆبایل، کارتی نیشتمانی، زانکۆ..."
+                placeholder="گەڕان بە ناو، مۆبایل، کارتی نیشتمانی..."
                 className="w-full pr-9 pl-3 py-2 text-sm bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
               />
             </div>
 
-            {/* Branch Filter */}
-            <div className="md:col-span-2">
+            {/* Representative Committee & Activity Groups Filter */}
+            <div className="md:col-span-3">
               <select
-                value={branchFilter}
-                onChange={(e) => setBranchFilter(e.target.value)}
+                value={committeeFilter}
+                onChange={(e) => setCommitteeFilter(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
               >
-                <option value="">هەموو لقەکان</option>
-                {branchOptions.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
+                <option value="">هەموو لێژنە و گرووپە چالاکەکان</option>
+                <option value="__ALL_SCHOOLS__">هەموو قوتابخانە و پەیمانگاکان</option>
+                <option value="__ALL_ACTIVITY_GROUPS__">هەموو گرووپە چالاکەکان (یاریگاکان)</option>
+                <optgroup label="لێژنەی نوێنەرایەتی (قوتابخانە و پەیمانگاکان)">
+                  {REPRESENTATIVE_SCHOOL_OPTIONS.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="گرووپە چالاکەکان (یاریگاکان)">
+                  {ACTIVITY_GROUP_OPTIONS.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </optgroup>
+                {extraCommitteeOptions.length > 0 && (
+                  <optgroup label="بژاردەکانی تر">
+                    {extraCommitteeOptions.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
 
-            {/* Area Filter */}
+            {/* Age Bracket Filter */}
             <div className="md:col-span-2">
               <select
-                value={areaFilter}
-                onChange={(e) => setAreaFilter(e.target.value)}
+                value={ageRangeFilter}
+                onChange={(e) => setAgeRangeFilter(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
               >
-                <option value="">هەموو ناوچەکان</option>
-                {areaOptions.map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
+                <option value="">هەموو تەمەنەکان</option>
+                <option value="under18">لە خوار ١٨ ساڵ</option>
+                <option value="18-25">١٨ - ٢٥ ساڵ</option>
+                <option value="26-35">٢٦ - ٣٥ ساڵ</option>
+                <option value="36-45">٣٦ - ٤٥ ساڵ</option>
+                <option value="over45">سەرووی ٤٥ ساڵ</option>
               </select>
             </div>
 
@@ -1109,20 +1436,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="pt-3 border-t border-neutral-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
               <div>
                 <label className="block text-[11px] font-semibold text-neutral-500 mb-1">
-                  شار
+                  تەمەن (لە - تا)
                 </label>
-                <select
-                  value={cityFilter}
-                  onChange={(e) => setCityFilter(e.target.value)}
-                  className="w-full px-2.5 py-1.5 text-xs bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250]"
-                >
-                  <option value="">هەموو شارەکان</option>
-                  {cityOptions.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    maxLength={3}
+                    value={ageMin}
+                    onChange={(e) => setAgeMin(e.target.value.replace(/[^\d٠-٩۰-۹]/g, '').slice(0, 3))}
+                    placeholder="لە"
+                    className="w-full px-2 py-1.5 text-xs text-center bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250] tabular-nums"
+                  />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    maxLength={3}
+                    value={ageMax}
+                    onChange={(e) => setAgeMax(e.target.value.replace(/[^\d٠-٩۰-۹]/g, '').slice(0, 3))}
+                    placeholder="تا"
+                    className="w-full px-2 py-1.5 text-xs text-center bg-neutral-50 border border-neutral-300 rounded-md focus:outline-none focus:bg-white focus:border-[#A97250] tabular-nums"
+                  />
+                </div>
               </div>
 
               <div>
@@ -1272,8 +1609,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 {filteredSubmissions.map((sub, index) => {
                   const isChecked = selectedIds.has(sub.id);
-                  const branchText = sub.branch || sub.headerBranch;
-                  const areaText = sub.area || sub.headerArea;
+                  const committeeText = (sub.representativeCommittee || sub.headerCommittee).trim();
+                  const ageNum = calculateAgeFromBirthDate(sub.birthDate);
                   return (
                     <div
                       key={`m-${sub.id}`}
@@ -1302,14 +1639,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 {sub.mobileNumber || '—'}
                               </span>
                               <span>·</span>
-                              <span>{sub.city || '—'}</span>
+                              <span className="tabular-nums">
+                                {ageNum !== null ? `${ageNum} ساڵ` : '—'}
+                              </span>
                               <span>·</span>
                               <span className="tabular-nums">{formatDateKurdish(sub.createdAt)}</span>
                             </div>
-                            {(branchText || areaText) && (
-                              <div className="mt-0.5 text-xs text-neutral-500">
-                                {branchText || '—'}
-                                {areaText ? ` / ${areaText}` : ''}
+                            {committeeText && (
+                              <div className="mt-0.5 text-xs text-neutral-500 truncate">
+                                {committeeText}
                               </div>
                             )}
                           </div>
@@ -1325,11 +1663,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         <button
                           type="button"
-                          onClick={() => void openPreviewModal(sub)}
+                          onClick={() => void openPreviewModal(sub, false)}
                           className="flex-1 min-w-[72px] inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-neutral-800 bg-neutral-100 hover:bg-neutral-200 rounded-md cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
                           بینین
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void openPreviewModal(sub, true)}
+                          className="flex-1 min-w-[78px] inline-flex items-center justify-center gap-1 py-2 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-md cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          دەستکاری
                         </button>
                         {(sub.idPhotoCount > 0 || sub.hasPersonalPhoto) && (
                           <button
@@ -1365,7 +1711,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           onClick={() =>
                             void handleExportPdf(
                               [sub],
-                              `form-${(sub.firstName || sub.id).replace(/\s+/g, '-')}.pdf`
+                              `form-${(sub.firstName || sub.id).replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '-')}.pdf`
                             )
                           }
                           disabled={Boolean(busyAction)}
@@ -1421,8 +1767,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <th className="py-3 px-2 w-10 text-center">#</th>
                       <th className="py-3 px-3">ناوی چواری</th>
                       <th className="py-3 px-3">ژ.مۆبایل</th>
-                      <th className="py-3 px-3">لق / ناوچە</th>
-                      <th className="py-3 px-3">شار</th>
+                      <th className="py-3 px-3">لێژنە / گرووپ</th>
+                      <th className="py-3 px-3">تەمەن</th>
                       <th className="py-3 px-3">ڕەگەز</th>
                       <th className="py-3 px-3">بەروار</th>
                       <th className="py-3 px-3">دۆخ</th>
@@ -1432,8 +1778,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <tbody className="divide-y divide-neutral-100 text-[13px]">
                     {filteredSubmissions.map((sub, index) => {
                       const isChecked = selectedIds.has(sub.id);
-                      const branchText = sub.branch || sub.headerBranch;
-                      const areaText = sub.area || sub.headerArea;
+                      const committeeText = (sub.representativeCommittee || sub.headerCommittee).trim();
+                      const ageNum = calculateAgeFromBirthDate(sub.birthDate);
                       return (
                         <tr
                           key={sub.id}
@@ -1464,18 +1810,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <td className="py-2.5 px-3 text-neutral-700 tabular-nums whitespace-nowrap" dir="ltr">
                             {sub.mobileNumber || '—'}
                           </td>
-                          <td className="py-2.5 px-3 text-neutral-700 whitespace-nowrap">
-                            {branchText || areaText ? (
-                              <span>
-                                {branchText || '—'}
-                                {areaText ? ` / ${areaText}` : ''}
-                              </span>
-                            ) : (
-                              '—'
-                            )}
+                          <td className="py-2.5 px-3 text-neutral-700 max-w-[220px] truncate" title={committeeText || undefined}>
+                            {committeeText || '—'}
                           </td>
-                          <td className="py-2.5 px-3 text-neutral-700 whitespace-nowrap">
-                            {sub.city || '—'}
+                          <td className="py-2.5 px-3 text-neutral-700 tabular-nums whitespace-nowrap">
+                            {ageNum !== null ? `${ageNum} ساڵ` : '—'}
                           </td>
                           <td className="py-2.5 px-3 text-neutral-700 whitespace-nowrap">
                             {sub.gender || '—'}
@@ -1494,11 +1833,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => void openPreviewModal(sub)}
+                                onClick={() => void openPreviewModal(sub, false)}
                                 title="بینینی فۆرم"
                                 className="p-1.5 text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100 rounded transition-colors cursor-pointer"
                               >
                                 <Eye className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void openPreviewModal(sub, true)}
+                                title="دەستکاریکردنی فۆرم"
+                                className="p-1.5 text-amber-700 hover:text-amber-900 hover:bg-amber-50 rounded transition-colors cursor-pointer"
+                              >
+                                <Pencil className="w-4 h-4" />
                               </button>
                               {(sub.idPhotoCount > 0 || sub.hasPersonalPhoto) && (
                                 <button
@@ -1534,7 +1881,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 onClick={() =>
                                   void handleExportPdf(
                                     [sub],
-                                    `form-${(sub.firstName || sub.id).replace(/\s+/g, '-')}.pdf`
+                                    `form-${(sub.firstName || sub.id).replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '-')}.pdf`
                                   )
                                 }
                                 disabled={Boolean(busyAction)}
@@ -1606,6 +1953,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => {
+                    if (isEditingForm) {
+                      setEditFormDraft(buildFormDraftFromRecord(activeSubmission));
+                      setEditSecretariat(activeSubmission.secretariatOffice);
+                      setEditStatus(activeSubmission.status);
+                      setIsEditingForm(false);
+                      setSaveNotice(null);
+                    } else {
+                      setEditFormDraft(buildFormDraftFromRecord(activeSubmission));
+                      setIsEditingForm(true);
+                      setSaveNotice(null);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap border transition-colors ${
+                    isEditingForm
+                      ? 'text-neutral-800 bg-neutral-100 border-neutral-300 hover:bg-neutral-200'
+                      : 'text-amber-900 bg-amber-50 border-amber-300 hover:bg-amber-100'
+                  }`}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  {isEditingForm ? 'هەڵوەشاندنەوەی دەستکاری' : 'دەستکاریکردنی فۆرم'}
+                </button>
+                <button
+                  type="button"
                   onClick={() => void openKsyTransferModal(activeSubmission)}
                   disabled={Boolean(busyAction)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 rounded-md cursor-pointer whitespace-nowrap"
@@ -1627,7 +1998,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   onClick={() =>
                     void handleExportPdf(
                       [activeSubmission],
-                      `form-${(activeSubmission.firstName || activeSubmission.id).replace(/\s+/g, '-')}.pdf`
+                      `form-${(activeSubmission.firstName || activeSubmission.id).replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '-')}.pdf`
                     )
                   }
                   disabled={Boolean(busyAction)}
@@ -1638,7 +2009,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setActiveSubmission(null)}
+                  onClick={() => {
+                    setActiveSubmission(null);
+                    setIsEditingForm(false);
+                    setEditFormDraft(null);
+                  }}
                   aria-label="داخستن"
                   className="p-1.5 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 rounded-md cursor-pointer"
                 >
@@ -1685,13 +2060,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 disabled={savingAdminEdit}
                 className="px-4 py-1.5 text-xs font-semibold text-white bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
               >
-                {savingAdminEdit ? 'پاشەکەوت دەکرێت...' : 'پاشەکەوتکردن'}
+                {savingAdminEdit
+                  ? 'پاشەکەوت دەکرێت...'
+                  : isEditingForm
+                    ? 'پاشەکەوتکردنی گۆڕانکارییەکانی فۆرم'
+                    : 'پاشەکەوتکردن'}
               </button>
 
               {saveNotice && (
-                <span className="text-xs font-medium text-emerald-700">{saveNotice}</span>
+                <span
+                  className={`text-xs font-semibold ${
+                    saveNotice.type === 'err' ? 'text-red-700' : 'text-emerald-700'
+                  }`}
+                >
+                  {saveNotice.text}
+                </span>
               )}
             </div>
+
+            {isEditingForm && (
+              <div className="bg-amber-50 border-b border-amber-200 px-5 py-2 text-xs font-semibold text-amber-900 flex items-center justify-between gap-2">
+                <span>
+                  دۆخی دەستکاریکردنی فۆرم چالاکە — دەتوانیت هەر خانەیەکی فۆرمەکە بگۆڕیت و دوگمەی «پاشەکەوتکردنی گۆڕانکارییەکانی فۆرم» دابگریت.
+                </span>
+              </div>
+            )}
 
             {/* Scrollable Exact Paper Sheet Preview + Uploaded Images Download Strip */}
             <div className="overflow-y-auto p-4 sm:p-6 space-y-4">
@@ -1773,8 +2166,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 })()}
 
               <PaperFormSheet
-                data={{ ...activeSubmission, secretariatOffice: editSecretariat }}
-                mode="view"
+                data={
+                  isEditingForm && editFormDraft
+                    ? { ...editFormDraft, secretariatOffice: editSecretariat }
+                    : { ...activeSubmission, secretariatOffice: editSecretariat }
+                }
+                mode={isEditingForm ? 'edit' : 'view'}
+                onChange={isEditingForm ? handleEditFormField : undefined}
                 idPhotos={(attachmentsBySubId[activeSubmission.id] || []).filter(
                   (a) => a.kind === 'id_card'
                 )}
@@ -1893,6 +2291,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onClose={() => setTransferSubmission(null)}
         onDownloadImages={(sub) => void handleDownloadSubmissionImages(sub)}
       />
+
+      {/* Flexible Backup Modal (by number/range, date, age, committee, or any filter) */}
+      {showBackupModal && (
+        <BackupModal
+          submissions={submissions}
+          selectedSubmissions={selectedSubmissionsList}
+          initialFilters={{
+            searchQuery,
+            committeeFilter,
+            ageRangeFilter,
+            ageMin,
+            ageMax,
+            genderFilter,
+            statusFilter,
+            partyFilter,
+            voterFilter,
+            dateFrom,
+            dateTo,
+          }}
+          extraCommitteeOptions={extraCommitteeOptions}
+          calculateAge={calculateAgeFromBirthDate}
+          toIsoDate={toIsoDate}
+          ensureAttachmentsLoaded={ensureAttachmentsLoaded}
+          onExportPdf={handleExportPdf}
+          onClose={() => setShowBackupModal(false)}
+        />
+      )}
 
       {/* Off-screen exact A4 staging container for multi-page PDF generation */}
       <div

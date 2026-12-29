@@ -357,9 +357,12 @@ function AppContent() {
     if (!submittedRecord || !submittedPdfRef.current) return;
     setExportingCopy(true);
     try {
+      const safeFirst = (submittedRecord.data.firstName || 'copy')
+        .replace(/[\\/:*?"<>|]+/g, '')
+        .replace(/\s+/g, '-');
       await exportSheetElementsToPdf(
         [submittedPdfRef.current],
-        `formi-andamgiri-${submittedRecord.data.firstName || 'copy'}.pdf`
+        `formi-andamgiri-${safeFirst || 'copy'}.pdf`
       );
     } catch (err) {
       console.error(err);
