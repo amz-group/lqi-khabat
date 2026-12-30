@@ -27,21 +27,16 @@ import { PaperFormSheet, type PhotoValidationErrors } from './components/PaperFo
 import { AdminDashboard } from './components/AdminDashboard';
 import { CreatorFooter } from './components/CreatorFooter';
 import { OfflineIndicator } from './components/OfflineIndicator';
-
-function checkIsAdminRoute(): boolean {
-  if (typeof window === 'undefined') return false;
-  const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
-  const hash = window.location.hash.replace(/\/+$/, '').toLowerCase();
-  return (
-    pathname === '/admin' ||
-    pathname.endsWith('/admin') ||
-    hash === '#/admin' ||
-    hash === '#admin'
-  );
-}
+import { PWAInstallButton } from './components/PWAInstallButton';
+import {
+  isAdminUrl,
+  isInitialAdminRoute,
+  syncAdminPwaHeadTags,
+} from './lib/adminRoute';
+import { ensureAdminServiceWorkerRegistered } from './lib/adminSw';
 
 function AppContent() {
-  const [isAdminPage, setIsAdminPage] = useState<boolean>(() => checkIsAdminRoute());
+  const [isAdminPage, setIsAdminPage] = useState<boolean>(() => isInitialAdminRoute());
 
   // Auth state
   const [user, setUser] = useState<User | null>(null);
@@ -94,7 +89,7 @@ function AppContent() {
 
   // Sync standalone /admin route on browser navigation
   useEffect(() => {
-    const syncRoute = () => setIsAdminPage(checkIsAdminRoute());
+    const syncRoute = () => setIsAdminPage(isAdminUrl());
     window.addEventListener('popstate', syncRoute);
     window.addEventListener('hashchange', syncRoute);
     return () => {
@@ -102,6 +97,14 @@ function AppContent() {
       window.removeEventListener('hashchange', syncRoute);
     };
   }, []);
+
+  // Expose PWA manifest & service worker strictly on the admin dashboard route
+  useEffect(() => {
+    syncAdminPwaHeadTags(isAdminPage);
+    if (isAdminPage) {
+      ensureAdminServiceWorkerRegistered();
+    }
+  }, [isAdminPage]);
 
   const navigateToPublicForm = () => {
     window.history.pushState({}, '', '/');
@@ -424,6 +427,7 @@ function AppContent() {
               </div>
 
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <PWAInstallButton variant="header" />
                 <button
                   type="button"
                   onClick={navigateToPublicForm}
@@ -590,12 +594,17 @@ function AppContent() {
             )}
           </div>
         ) : (
-          <AdminDashboard
-            user={user}
-            authReady={authReady}
-            isAdmin={isAdmin}
-            adminCheckLoading={adminCheckLoading}
-          />
+          <>
+            <div className="no-print px-4 pt-3 sm:hidden">
+              <PWAInstallButton variant="banner" />
+            </div>
+            <AdminDashboard
+              user={user}
+              authReady={authReady}
+              isAdmin={isAdmin}
+              adminCheckLoading={adminCheckLoading}
+            />
+          </>
         )}
       </main>
 

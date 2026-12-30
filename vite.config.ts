@@ -12,7 +12,10 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        injectRegister: false,
+        manifest: false,
         includeAssets: [
+          'admin-manifest.webmanifest',
           'icon.svg',
           'apple-touch-icon.png',
           'pwa-192x192.png',
@@ -20,44 +23,9 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
           'assets/aistudio/OIP_5003a799.webp',
         ],
-        manifest: {
-          id: '/',
-          name: 'فۆرمی ئەندامگیری - یەکێتی قوتابیان و لاوانی دیموکراتی کوردستان',
-          short_name: 'ئەندامگیری',
-          description:
-            'سیستەمی ئەلکترۆنی پڕکردنەوەی فۆرمی ئەندامگیری و داشبۆردی بەڕێوەبردن بە زمانی کوردی سۆرانی',
-          theme_color: '#A97250',
-          background_color: '#F3F4F6',
-          display: 'standalone',
-          orientation: 'portrait-primary',
-          dir: 'rtl',
-          lang: 'ckb',
-          start_url: '/',
-          scope: '/',
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
         workbox: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2,webmanifest}'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -90,7 +58,8 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
+          type: 'module',
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

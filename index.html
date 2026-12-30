@@ -9,14 +9,56 @@
       content="سیستەمی ئەلکترۆنی پڕکردنەوەی فۆرمی ئەندامگیری و داشبۆردی بەڕێوەبردن بە زمانی کوردی سۆرانی"
     />
     <meta name="theme-color" content="#A97250" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="ئەندامگیری" />
     <meta name="format-detection" content="telephone=no" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <script>
+      (function () {
+        var p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+        var h = window.location.hash.replace(/\/+$/, '').toLowerCase();
+        var q = new URLSearchParams(window.location.search).get('admin') === '1';
+        var standalone =
+          (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+          window.navigator.standalone === true;
+        var isAdmin =
+          p === '/admin' ||
+          p.endsWith('/admin') ||
+          h === '#admin' ||
+          h === '#/admin' ||
+          q ||
+          standalone;
+        if (!isAdmin) return;
+
+        document.title = 'داشبۆردی ئەدمین - یەکێتی قوتابیان و لاوان';
+
+        var manifestLink = document.createElement('link');
+        manifestLink.rel = 'manifest';
+        manifestLink.href = '/admin-manifest.webmanifest';
+        manifestLink.setAttribute('data-admin-pwa-manifest', 'true');
+        document.head.appendChild(manifestLink);
+
+        var metas = [
+          ['mobile-web-app-capable', 'yes'],
+          ['apple-mobile-web-app-capable', 'yes'],
+          ['apple-mobile-web-app-status-bar-style', 'default'],
+          ['apple-mobile-web-app-title', 'ئەدمین خەبات'],
+        ];
+        for (var i = 0; i < metas.length; i++) {
+          var meta = document.createElement('meta');
+          meta.name = metas[i][0];
+          meta.content = metas[i][1];
+          meta.setAttribute('data-admin-pwa-meta', 'true');
+          document.head.appendChild(meta);
+        }
+
+        window.addEventListener('beforeinstallprompt', function (e) {
+          e.preventDefault();
+          window.__deferredAdminInstallPrompt = e;
+          window.dispatchEvent(new Event('admin-pwa-prompt-ready'));
+        });
+      })();
+    </script>
     <meta property="og:title" content="فۆرمی ئەندامگیری - یەکێتی قوتابیان و لاوانی دیموکراتی کوردستان" />
     <meta
       property="og:description"
