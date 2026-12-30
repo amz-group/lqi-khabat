@@ -3,7 +3,7 @@
 ## 1. Data Invariants
 1. **Public Write-Only Intake**: Unauthenticated applicants may submit a new membership form (`/submissions/{submissionId}`) with `status == 'new'` and `createdAt == request.time`, plus atomic compressed photo attachments in `/submissions/{submissionId}/attachments/{attachmentId}` verified via `existsAfter()`.
 2. **Strict PII Isolation**: No unauthenticated user or non-admin authenticated user may `get`, `list`, `update`, or `delete` any submission or attachment document (contains full name, national ID, phone number, address, and ID card photos).
-3. **Verified Admin RBAC**: Admin dashboard access requires Firebase authentication with `email_verified == true` AND either a bootstrapped owner email (`muhammadbarzan889@gmail.com`, `nawchakhabat@gmail.com`) or a document in `/admins/{uid}`.
+3. **Verified Admin RBAC**: Admin dashboard access requires Firebase authentication with `email_verified == true` AND either a bootstrapped owner email (`muhammadbarzan889@gmail.com`, `nawchakhabat@gmail.com`, `t7ramy721@gmail.com`) or a document in `/admins/{uid}`.
 4. **Immutable Temporal Audit**: `createdAt` is strictly validated against `request.time` on create and immutable on update; `updatedAt` must equal `request.time`.
 5. **Strict Key & Size Bounds**: All string fields enforce explicit `.size()` ceilings matching `firebase-blueprint.json`; shadow fields are rejected via `keys().hasOnly(...)`.
 

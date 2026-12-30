@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { getAllowedBirthYearBounds } from '../lib/ageUtils';
 
 const DIGIT_MAP: Record<string, string> = {
   '٠': '0',
@@ -100,14 +101,14 @@ export const BirthDateInput: React.FC<BirthDateInputProps> = ({
     }
   }, [value]);
 
-  const currentYear = new Date().getFullYear();
   const years = useMemo(() => {
+    const { minYear, maxYear } = getAllowedBirthYearBounds();
     const list: string[] = [];
-    for (let y = currentYear - 5; y >= 1940; y -= 1) {
+    for (let y = maxYear; y >= minYear; y -= 1) {
       list.push(String(y));
     }
     return list;
-  }, [currentYear]);
+  }, []);
 
   const maxDays = useMemo(() => getDaysInMonth(draftYear, draftMonth), [draftYear, draftMonth]);
   const days = useMemo(

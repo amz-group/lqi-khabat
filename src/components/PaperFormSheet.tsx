@@ -369,24 +369,35 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             )}
           </div>
 
-          <div className="paper-field-row">
-            <label htmlFor="membership-birthdate-input" className={labelClass}>
-              ڕێکەوتی لەدایکبوون:
-            </label>
-            <div className={boxClass('birthDate')}>
-              {isEdit ? (
-                <BirthDateInput
-                  id="membership-birthdate-input"
-                  value={data.birthDate}
-                  onChange={(val) => handleField('birthDate', val)}
-                  inputClassName={inputBaseClass}
-                />
-              ) : (
-                <div className={`${inputBaseClass} justify-center text-center tabular-nums`} dir="ltr">
-                  {data.birthDate}
-                </div>
-              )}
+          <div className="flex flex-col">
+            <div className="paper-field-row">
+              <label htmlFor="membership-birthdate-input" className={labelClass}>
+                ڕێکەوتی لەدایکبوون:
+              </label>
+              <div className={boxClass('birthDate')}>
+                {isEdit ? (
+                  <BirthDateInput
+                    id="membership-birthdate-input"
+                    value={data.birthDate}
+                    onChange={(val) => handleField('birthDate', val)}
+                    inputClassName={inputBaseClass}
+                  />
+                ) : (
+                  <div className={`${inputBaseClass} justify-center text-center tabular-nums`} dir="ltr">
+                    {data.birthDate}
+                  </div>
+                )}
+              </div>
             </div>
+            {isEdit && errors.birthDate ? (
+              <p className="no-print mt-1 text-[11px] font-semibold text-red-700 leading-snug">
+                {errors.birthDate}
+              </p>
+            ) : isEdit ? (
+              <p className="no-print mt-0.5 text-[10.5px] text-neutral-500 leading-snug">
+                تەمەنی ڕێگەپێدراو: لە ١٣ بۆ ٣٥ ساڵ
+              </p>
+            ) : null}
           </div>
         </div>
 

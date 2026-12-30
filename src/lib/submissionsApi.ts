@@ -21,6 +21,7 @@ import {
   sanitizeMobileInput,
   sanitizeNationalIdInput,
 } from './phoneUtils';
+import { validateAllowedAge } from './ageUtils';
 import {
   sanitizeFormData,
   type LocalAttachmentDraft,
@@ -192,6 +193,13 @@ export async function submitMembershipForm(
   sanitized.nationalIdNumber = sanitizeNationalIdInput(sanitized.nationalIdNumber);
   // Public submissions must leave secretariatOffice empty per paper form & Firestore rules
   sanitized.secretariatOffice = '';
+
+  const ageCheck = validateAllowedAge(sanitized.birthDate);
+  if (!ageCheck.valid) {
+    throw new SubmissionUserError(
+      ageCheck.error || 'تەمەنی ڕێگەپێدراو بۆ پڕکردنەوەی فۆرم لە ١٣ بۆ ٣٥ ساڵە.'
+    );
+  }
 
   const boundedIdPhotos = idPhotos.slice(0, 1);
   const rawAttachments: LocalAttachmentDraft[] = [

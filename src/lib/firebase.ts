@@ -24,6 +24,7 @@ import firebaseConfig from '../../firebase-applet-config.json';
 export const BOOTSTRAPPED_ADMIN_EMAILS = [
   'muhammadbarzan889@gmail.com',
   'nawchakhabat@gmail.com',
+  't7ramy721@gmail.com',
 ] as const;
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'nawchakhabat@gmail.com';
 

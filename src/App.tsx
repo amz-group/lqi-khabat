@@ -16,6 +16,7 @@ import {
   SubmissionUserError,
 } from './lib/submissionsApi';
 import { sanitizeMobileInput, sanitizeNationalIdInput } from './lib/phoneUtils';
+import { validateAllowedAge } from './lib/ageUtils';
 import {
   EMPTY_FORM_DATA,
   type LocalAttachmentDraft,
@@ -154,7 +155,28 @@ function AppContent() {
       }
       return { ...prev, [field]: value };
     });
-    if (field === 'educationLevel') {
+    if (field === 'birthDate') {
+      const nextBirthDate = String(value ?? '');
+      if (nextBirthDate.trim()) {
+        const ageCheck = validateAllowedAge(nextBirthDate);
+        setFieldErrors((prev) => {
+          const next = { ...prev };
+          if (!ageCheck.valid && ageCheck.error) {
+            next.birthDate = ageCheck.error;
+          } else {
+            delete next.birthDate;
+          }
+          return next;
+        });
+      } else {
+        setFieldErrors((prev) => {
+          if (!prev.birthDate) return prev;
+          const next = { ...prev };
+          delete next.birthDate;
+          return next;
+        });
+      }
+    } else if (field === 'educationLevel') {
       setFieldErrors((prev) => {
         const next = { ...prev };
         delete next.educationLevel;
@@ -296,6 +318,15 @@ function AppContent() {
       errors.nationalIdNumber =
         'ژمارەی کارتی نیشتمانی دەبێت بە تەواوی ١٢ ژمارە بێت (نە کەمتر و نە زیاتر).';
       missingLabels.push('ژمارەی کارتی نیشتمانی (دەبێت ١٢ ژمارە بێت)');
+    }
+
+    if (formData.birthDate.trim()) {
+      const ageCheck = validateAllowedAge(formData.birthDate);
+      if (!ageCheck.valid) {
+        errors.birthDate =
+          ageCheck.error || 'تەمەنی ڕێگەپێدراو بۆ پڕکردنەوەی فۆرم لە ١٣ بۆ ٣٥ ساڵە.';
+        missingLabels.push('ڕێکەوتی لەدایکبوون (تەمەن دەبێت لە ١٣ بۆ ٣٥ ساڵ بێت)');
+      }
     }
 
     const cleanMobile = sanitizeMobileInput(formData.mobileNumber);
