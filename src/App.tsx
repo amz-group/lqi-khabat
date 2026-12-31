@@ -25,7 +25,6 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PaperFormSheet, type PhotoValidationErrors } from './components/PaperFormSheet';
 import { AdminDashboard } from './components/AdminDashboard';
-import { CreatorFooter } from './components/CreatorFooter';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import {
@@ -607,9 +606,6 @@ function AppContent() {
           </>
         )}
       </main>
-
-      {/* Animated Creator Credit Footer (hidden on print so A4 paper stays 1-to-1) */}
-      <CreatorFooter />
 
       {/* Offline Status Toast (hidden on print) */}
       <OfflineIndicator />
