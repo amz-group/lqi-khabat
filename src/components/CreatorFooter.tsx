@@ -3,8 +3,8 @@ import { ArrowUpLeft, Code2, Globe } from 'lucide-react';
 
 const WHATSAPP_NUMBER_DISPLAY = '07515329774';
 const WHATSAPP_URL = 'https://wa.me/9647515329774';
-const WEBSITE_DISPLAY = 'kalistudio.dev';
-const WEBSITE_URL = 'https://kalistudio.dev';
+const WEBSITE_DISPLAY = 'shekhbzeny.xyz';
+const WEBSITE_URL = 'https://shekhbzeny.xyz';
 
 const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg
