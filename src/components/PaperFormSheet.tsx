@@ -984,44 +984,52 @@ export const PaperFormSheet: React.FC<PaperFormSheetProps> = ({
             </div>
           </div>
 
-          <div className="paper-field-row">
-            <label className={labelClass}>لیژنەی نوێنەرایەتی(گروپی چالاکی):</label>
-            <div className={boxClass('representativeCommittee')}>
-              {isEdit ? (
-                <select
-                  value={data.representativeCommittee}
-                  onChange={(e) => handleField('representativeCommittee', e.target.value)}
-                  className={`${inputBaseClass} cursor-pointer ${
-                    !data.representativeCommittee ? 'text-[#8E95A0]' : 'text-[#111827]'
-                  }`}
-                >
-                  <option value="">هەڵبژێرە...</option>
-                  {data.representativeCommittee &&
-                    !REPRESENTATIVE_SCHOOL_OPTIONS.includes(data.representativeCommittee) &&
-                    !ACTIVITY_GROUP_OPTIONS.includes(data.representativeCommittee) && (
-                      <option value={data.representativeCommittee}>
-                        {data.representativeCommittee}
-                      </option>
-                    )}
-                  <optgroup label="قوتابخانە و پەیمانگاکان">
-                    {REPRESENTATIVE_SCHOOL_OPTIONS.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="گروپەکانی چالاکی (یاریگاکان)">
-                    {ACTIVITY_GROUP_OPTIONS.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
-              ) : (
-                <div className={inputBaseClass}>{data.representativeCommittee}</div>
-              )}
+          <div className="flex flex-col">
+            <div className="paper-field-row">
+              <label className={labelClass}>لیژنەی نوێنەرایەتی(گروپی چالاکی):</label>
+              <div className={boxClass('representativeCommittee')}>
+                {isEdit ? (
+                  <select
+                    value={data.representativeCommittee}
+                    onChange={(e) => handleField('representativeCommittee', e.target.value)}
+                    className={`${inputBaseClass} cursor-pointer ${
+                      !data.representativeCommittee ? 'text-[#8E95A0]' : 'text-[#111827]'
+                    }`}
+                    required
+                  >
+                    <option value="">هەڵبژێرە...</option>
+                    {data.representativeCommittee &&
+                      !REPRESENTATIVE_SCHOOL_OPTIONS.includes(data.representativeCommittee) &&
+                      !ACTIVITY_GROUP_OPTIONS.includes(data.representativeCommittee) && (
+                        <option value={data.representativeCommittee}>
+                          {data.representativeCommittee}
+                        </option>
+                      )}
+                    <optgroup label="قوتابخانە و پەیمانگاکان">
+                      {REPRESENTATIVE_SCHOOL_OPTIONS.map((item) => (
+                        <option key={item} value={item}>
+                          {item}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="گروپەکانی چالاکی (یاریگاکان)">
+                      {ACTIVITY_GROUP_OPTIONS.map((item) => (
+                        <option key={item} value={item}>
+                          {item}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                ) : (
+                  <div className={inputBaseClass}>{data.representativeCommittee}</div>
+                )}
+              </div>
             </div>
+            {isEdit && errors.representativeCommittee && (
+              <p className="no-print mt-1 text-[11px] font-semibold text-red-700 leading-snug">
+                {errors.representativeCommittee}
+              </p>
+            )}
           </div>
         </div>
 

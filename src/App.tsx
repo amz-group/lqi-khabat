@@ -279,6 +279,7 @@ function AppContent() {
       { key: 'district', label: 'قەزا' },
       { key: 'branch', label: 'لق' },
       { key: 'area', label: 'ناوچە' },
+      { key: 'representativeCommittee', label: 'لیژنەی نوێنەرایەتی(گروپی چالاکی)' },
       { key: 'hasPartyBackground', label: 'پاشخانەی حیزبی' },
       { key: 'hasVoterCard', label: 'کارتی دەنگدان' },
     ];

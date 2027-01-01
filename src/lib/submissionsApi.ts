@@ -201,6 +201,10 @@ export async function submitMembershipForm(
     );
   }
 
+  if (!sanitized.representativeCommittee.trim()) {
+    throw new SubmissionUserError('تکایە لیژنەی نوێنەرایەتی(گروپی چالاکی) هەڵبژێرە.');
+  }
+
   const boundedIdPhotos = idPhotos.slice(0, 1);
   const rawAttachments: LocalAttachmentDraft[] = [
     ...boundedIdPhotos,
