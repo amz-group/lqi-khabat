@@ -592,6 +592,19 @@ function AppContent() {
                 </div>
               </form>
             )}
+
+            <footer className="no-print max-w-[820px] mx-auto mt-5 pt-3 border-t border-neutral-200/80 text-center text-xs text-neutral-600">
+              <span>دروستکراوە لە لایەن: </span>
+              <a
+                href="https://shekhbzeny.xyz"
+                target="_blank"
+                rel="noopener noreferrer"
+                dir="ltr"
+                className="inline-block font-semibold text-[#A97250] hover:text-[#8C5A3B] underline underline-offset-2 transition-colors"
+              >
+                https://shekhbzeny.xyz
+              </a>
+            </footer>
           </div>
         ) : (
           <>
